@@ -3,6 +3,8 @@
 // includes the query string, so a clause placed after it could be stepped around
 // with `?x=/image/upload/`. Redemption in the handler is still the authoritative
 // check; this hook only decides which door the request is at.
+const { isLabPath } = require("../api/labUpload");
+
 function isGatedPath(pathname) {
   return pathname === "/gated" || pathname.startsWith("/gated/");
 }
@@ -38,6 +40,10 @@ async function authHook(request, reply) {
   }
 
   if (isPublicChatFilePath(pathname)) return;
+
+  // The AI lab upload is open on purpose (user, 2026-12-01); see
+  // src/api/labUpload.js. Parsed pathname, like the chat check above.
+  if (isLabPath(pathname)) return;
 
   // Legacy paths, deliberately UNCHANGED — these still test `request.url`,
   // query string included. That is a known bypass (`POST /upload?x=/image/upload/`

@@ -4,6 +4,7 @@
   "description": "Cloudinary-like media processing service using Fastify, Sharp, and S3-compatible storage",
   "main": "src/index.js",
   "scripts": {
+    "test": "node --test --test-force-exit \"src/**/*.test.js\"",
     "start": "cross-env NODE_ENV=production node src/index.js",
     "dev": "cross-env NODE_ENV=development node --watch src/index.js",
     "migrate": "node src/scripts/migrate-cloudinary.js",

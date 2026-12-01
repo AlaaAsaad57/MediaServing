@@ -25,6 +25,7 @@ No third-party image services, no per-image fees, no data leaving your infrastru
 | **Video variants**        | `?target=` selects a preset — `snapshot`, `webp`, `tiny`, `preview`, `story`, `story-fallback`, or the full render |
 | **Video tiny poster**     | `?target=tiny` returns a 24 px wide WebP at quality 25 (a few hundred bytes) of the same frame as the poster. It is resized from the cached poster, so it needs no second FFmpeg run. Made at upload; `npm run preprocess-video-tiny` backfills old videos |
 | **HLS stories**           | Multi-rendition vertical stories, playlists rewritten to serve segments back through the API |
+| **AI lab upload**         | `POST /lab/upload` — open (no key) on purpose for the dashboard AI lab. Photos and videos only, stored under `lab/`. Returns a dHash per photo and 4 JPEG frames per video. Remove with the lab |
 | **Excel upload**          | `POST /upload/excel` streams spreadsheets straight to storage, with magic-byte validation |
 | **On-the-fly transforms** | Resize, crop, convert format, adjust quality — all via URL parameters (images only; video ignores URL params) |
 | **Smart caching**         | Transformed results are stored and served without re-processing              |
