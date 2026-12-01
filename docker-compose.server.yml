@@ -54,7 +54,11 @@ services:
         condition: service_healthy
     logging: *json-logging
     healthcheck:
-      test: ["CMD", "wget", "-qO-", "http://localhost:3000/health"]
+      # 127.0.0.1, not localhost: on this server "localhost" resolves to the IPv6
+      # address ::1 inside the container, and the app listens on IPv4 only. With
+      # localhost the probe got "Connection refused" and marked a working app
+      # unhealthy.
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3000/health"]
       interval: 30s
       timeout: 5s
       retries: 3
