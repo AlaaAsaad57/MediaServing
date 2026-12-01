@@ -21,7 +21,7 @@ require.cache[s3Path] = {
   },
 };
 
-const { frameTimes, isLabPath } = require("./labUpload");
+const { frameTimes, isLabPath, saveFrames } = require("./labUpload");
 const { buildApp } = require("../app");
 
 function multipart(filename, contentType, bytes) {
@@ -99,4 +99,36 @@ test("POST /lab/upload needs no X-API-Key and returns a photo with a dhash", asy
   } finally {
     await app.close();
   }
+});
+
+// A cut-short video (a partial download) gives ffmpeg nothing after some point:
+// it ends with code 0 and an empty frame, or with an error. Seen on staging
+// 2026-12-02: one empty frame made sharp throw and the upload answer 500.
+async function fakeFrame() {
+  return sharp({ create: { width: 8, height: 8, channels: 3, background: "#808080" } }).png().toBuffer();
+}
+
+test("saveFrames skips a frame ffmpeg cannot read and keeps the others", async () => {
+  const saved = [];
+  const frames = await saveFrames(Buffer.from("video"), {
+    probeDuration: async () => 10,
+    extractFrame: async (_path, t) => {
+      if (t === 6) return Buffer.alloc(0);
+      if (t === 8) throw new Error("frame extract failed (1)");
+      return fakeFrame();
+    },
+    store: async (key) => saved.push(key),
+  });
+  assert.equal(frames.length, 2);
+  assert.equal(saved.length, 2);
+  assert.match(frames[0].url, /^\/image\/upload\/lab\/frames\/.+\.jpg$/);
+});
+
+test("saveFrames returns no frames when the video has none to read", async () => {
+  const frames = await saveFrames(Buffer.from("video"), {
+    probeDuration: async () => 10,
+    extractFrame: async () => Buffer.alloc(0),
+    store: async () => {},
+  });
+  assert.deepEqual(frames, []);
 });

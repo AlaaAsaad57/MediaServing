@@ -47,17 +47,31 @@ function frameTimes(durationSec) {
   return [0.2, 0.4, 0.6, 0.8].map((f) => Math.round(f * durationSec * 100) / 100);
 }
 
-async function saveFrames(buffer) {
+const frameDeps = {
+  probeDuration: probeDurationFromPath,
+  extractFrame: extractRawFrameFromPath,
+  store: putObject,
+};
+
+/**
+ * Stores the 4 frames of a video. A cut-short video gives ffmpeg nothing after
+ * some point (an empty frame or an error): that frame is skipped, so the
+ * caller gets fewer frames, or none when the video cannot be read at all.
+ * @param {Buffer} buffer
+ * @param {typeof frameDeps} deps
+ */
+async function saveFrames(buffer, deps = frameDeps) {
   const inPath = tmpPath("lab");
   await fs.writeFile(inPath, buffer);
   try {
-    const duration = await probeDurationFromPath(inPath);
+    const duration = await deps.probeDuration(inPath);
     const frames = [];
     for (const t of frameTimes(duration)) {
-      const raw = await extractRawFrameFromPath(inPath, t);
+      const raw = await deps.extractFrame(inPath, t).catch(() => null);
+      if (!raw || raw.length === 0) continue;
       const jpeg = await sharp(raw).jpeg({ quality: 85 }).toBuffer();
       const name = `${randomUUID()}.jpg`;
-      await putObject(`originals/lab/frames/${name}`, jpeg, "image/jpeg");
+      await deps.store(`originals/lab/frames/${name}`, jpeg, "image/jpeg");
       frames.push({ url: `/image/upload/lab/frames/${name}`, dhash: await dhash(jpeg) });
     }
     return frames;
@@ -104,6 +118,10 @@ async function labUploadRoutes(fastify) {
         });
       }
 
+      const frames = await saveFrames(buffer);
+      if (frames.length === 0) {
+        return reply.code(422).send({ error: "Could not read this video" });
+      }
       return reply.code(201).send({
         id,
         kind: "video",
@@ -111,7 +129,7 @@ async function labUploadRoutes(fastify) {
         width: null,
         height: null,
         dhash: null,
-        frames: await saveFrames(buffer),
+        frames,
       });
     },
   );
@@ -120,3 +138,4 @@ async function labUploadRoutes(fastify) {
 module.exports = labUploadRoutes;
 module.exports.frameTimes = frameTimes;
 module.exports.isLabPath = isLabPath;
+module.exports.saveFrames = saveFrames;
