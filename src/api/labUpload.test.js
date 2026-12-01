@@ -48,6 +48,17 @@ test("isLabPath matches only /lab/upload", () => {
   assert.equal(isLabPath("/upload"), false);
 });
 
+test("POST /lab/upload with no file answers 400, not 500", async () => {
+  const app = buildApp();
+  try {
+    const res = await app.inject({ method: "POST", url: "/lab/upload" });
+    assert.equal(res.statusCode, 400);
+    assert.deepEqual(res.json(), { error: "Send one file in the field \"file\"" });
+  } finally {
+    await app.close();
+  }
+});
+
 test("POST /lab/upload with a PDF answers 415", async () => {
   const app = buildApp();
   try {

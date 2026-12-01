@@ -71,8 +71,10 @@ async function labUploadRoutes(fastify) {
     "/lab/upload",
     { config: { rateLimit: { max: 30, timeWindow: 60_000 } } },
     async (request, reply) => {
+      const noFile = { error: 'Send one file in the field "file"' };
+      if (!request.isMultipart()) return reply.code(400).send(noFile);
       const part = await request.file();
-      if (!part) return reply.code(400).send({ error: "No file" });
+      if (!part) return reply.code(400).send(noFile);
       const buffer = await part.toBuffer();
 
       const sniffed = sniff(buffer.subarray(0, SIGNATURE_BYTES));
