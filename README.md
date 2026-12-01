@@ -22,7 +22,8 @@ No third-party image services, no per-image fees, no data leaving your infrastru
 | ------------------------- | ---------------------------------------------------------------------------- |
 | **Image upload**          | Single or bulk upload (JPEG, PNG, WebP, AVIF) via HTTP POST                  |
 | **Video upload**          | Same endpoints; cheap poster/snapshot frames are made during the request, the heavier variants on a background worker |
-| **Video variants**        | `?target=` selects a preset — `snapshot`, `webp`, `preview`, `story`, `story-fallback`, or the full render |
+| **Video variants**        | `?target=` selects a preset — `snapshot`, `webp`, `tiny`, `preview`, `story`, `story-fallback`, or the full render |
+| **Video tiny poster**     | `?target=tiny` returns a 24 px wide WebP at quality 25 (a few hundred bytes) of the same frame as the poster. It is resized from the cached poster, so it needs no second FFmpeg run. Made at upload; `npm run preprocess-video-tiny` backfills old videos |
 | **HLS stories**           | Multi-rendition vertical stories, playlists rewritten to serve segments back through the API |
 | **Excel upload**          | `POST /upload/excel` streams spreadsheets straight to storage, with magic-byte validation |
 | **On-the-fly transforms** | Resize, crop, convert format, adjust quality — all via URL parameters (images only; video ignores URL params) |
@@ -77,7 +78,7 @@ MediaServing/
 │   │   ├── lockService.js        # Redis SET NX EX lock + in-memory fallback
 │   │   ├── videoQueue.js         # BullMQ queue — enqueues video jobs
 │   │   ├── videoJobs.js          # What the worker runs per job
-│   │   ├── videoPreprocessor.js  # full/preview/webp/snapshot presets
+│   │   ├── videoPreprocessor.js  # full/preview/webp/snapshot presets, tiny poster
 │   │   └── storyVideoService.js  # story / story-fallback presets
 │   ├── storage/
 │   │   └── s3Client.js           # S3 client helpers (get, put, exists)
@@ -276,7 +277,7 @@ requested size, so it fits the layout it was going to fill.
 | S3 or Redis unreachable | `500` | `storage-error` |
 | Sharp or FFmpeg failed on the original | `500` | `process-error` |
 
-Video: only `?target=snapshot` and `?target=webp` fall back to a placeholder.
+Video: only `?target=snapshot`, `?target=webp` and `?target=tiny` fall back to a placeholder.
 `full`, `preview`, `story` and `story-fallback` keep their JSON errors, because
 a `<video>` element cannot play a WebP. The lock-wait `503`, all `416` range
 errors, and `400` validation errors also keep their JSON bodies.

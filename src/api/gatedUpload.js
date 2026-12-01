@@ -50,6 +50,7 @@ const {
   snapshotCacheKey,
   webpCacheKey,
   createWebpPosterVariantFromPath,
+  warmTinyPoster,
   getVariantUrls,
   SNAPSHOT_SECOND,
 } = require("../services/videoPreprocessor");
@@ -91,6 +92,7 @@ function deliveryUrl(folder, relativePath, resourceType) {
 async function buildVideoDerivatives({ tempPath, key, metadata, story, log }) {
   const info = await probeMediaFromPath(tempPath);
 
+  let posterBuffer;
   try {
     const snapKey = snapshotCacheKey(key);
     if (!(await checkCache(snapKey))) {
@@ -101,12 +103,16 @@ async function buildVideoDerivatives({ tempPath, key, metadata, story, log }) {
     if (!(await checkCache(posterKey))) {
       const poster = await createWebpPosterVariantFromPath(tempPath);
       await putObject(posterKey, poster.buffer, poster.contentType, metadata);
+      posterBuffer = poster.buffer;
     }
   } catch (err) {
     // Poster failures are logged, not fatal: the delivery route can still make
     // them on demand.
     log.error({ s3_key: key, error: err.message }, "Poster generation failed");
   }
+  // The tiny poster is a resize of the poster, stored with the same attribution.
+  // A failure is only logged.
+  await warmTinyPoster({ key, posterBuffer, metadata, log });
 
   enqueueVideoJob(
     {

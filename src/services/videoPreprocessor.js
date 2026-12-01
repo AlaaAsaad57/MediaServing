@@ -1,6 +1,6 @@
 const { parseParams, resolveQAuto } = require("../utils/paramParser");
 const { generateDerivedKey } = require("../utils/hashGenerator");
-const { getObjectBuffer } = require("../storage/s3Client");
+const { getObjectBuffer, putObject } = require("../storage/s3Client");
 const { checkCache, saveToCache } = require("./cacheService");
 const {
   processVideo,
@@ -37,6 +37,12 @@ const WEBP_POSTER_QUALITY = Math.max(
     Number.parseInt(process.env.WEBP_POSTER_QUALITY || "75", 10) || 75,
   ),
 );
+// The tiny poster: the same size and quality as the photo tiny copy
+// (w_24/f_webp/q_25), so a video card can show a blurred frame while it loads.
+// These are fixed on purpose. The cache key embeds them, so changing one would
+// orphan every tiny poster already stored.
+const TINY_POSTER_WIDTH = 24;
+const TINY_POSTER_QUALITY = 25;
 // TASK concurrency: how many ffmpeg encodes run at once *within* one unit of
 // work. Three files read this key — here (the backfill script's fan-out),
 // `services/videoJobs.js` (a queue job's fan-out), and nothing else. The
@@ -79,6 +85,19 @@ function webpCacheKey(originalKey) {
     )
     .digest("hex");
   return `derived/${hash}/poster.webp`;
+}
+
+// The tiny poster is made from the poster, so its key names the poster's frame
+// time (t=). A new WEBP_POSTER_SECOND gives a new key, and the old tiny copy is
+// not served for a different frame.
+function tinyPosterCacheKey(originalKey) {
+  const hash = crypto
+    .createHash("sha256")
+    .update(
+      `${originalKey}|tiny-poster@v1|t=${WEBP_POSTER_SECOND}|w=${TINY_POSTER_WIDTH}|q=${TINY_POSTER_QUALITY}`,
+    )
+    .digest("hex");
+  return `derived/${hash}/tiny.webp`;
 }
 
 function previewParams() {
@@ -127,6 +146,60 @@ async function createWebpPosterVariant(originalBuffer) {
 async function createWebpPosterVariantFromPath(inPath) {
   const frameBuffer = await extractRawFrameFromPath(inPath, WEBP_POSTER_SECOND);
   return posterFromFrame(frameBuffer);
+}
+
+/**
+ * The tiny poster, resized from the 720 px poster.
+ *
+ * It starts from the poster, not from the video. A sharp resize takes a few
+ * milliseconds. A second ffmpeg run would need the whole video again.
+ */
+async function tinyFromPoster(posterBuffer) {
+  const buffer = await sharp(posterBuffer)
+    .resize({ width: TINY_POSTER_WIDTH })
+    .webp({ quality: TINY_POSTER_QUALITY })
+    .toBuffer();
+
+  return { buffer, contentType: "image/webp" };
+}
+
+/**
+ * Make the tiny poster if it is missing. Never throws, so a failed tiny poster
+ * cannot fail an upload or a worker job. The delivery route still makes it on
+ * the first request.
+ *
+ * `posterBuffer` is the poster just made. Without it, the cached poster is read
+ * back from storage. With no poster at all there is nothing to resize: the poster
+ * step has already logged that failure, so this returns quietly.
+ *
+ * `metadata` is the attribution every object on a gated route carries.
+ * saveToCache cannot write metadata, so those objects go through putObject.
+ */
+async function warmTinyPoster({ key, posterBuffer, metadata, log }) {
+  const tinyKey = tinyPosterCacheKey(key);
+  try {
+    if (await checkCache(tinyKey)) return;
+
+    let source = posterBuffer;
+    if (!source) {
+      const posterKey = webpCacheKey(key);
+      if (!(await checkCache(posterKey))) return;
+      source = (await getObjectBuffer(posterKey)).buffer;
+    }
+
+    const { buffer, contentType } = await tinyFromPoster(source);
+    if (metadata) {
+      await putObject(tinyKey, buffer, contentType, metadata);
+    } else {
+      await saveToCache(tinyKey, buffer, contentType);
+    }
+    log?.info?.({ derivedKey: tinyKey, size: buffer.length }, "Tiny poster created");
+  } catch (err) {
+    log?.error?.(
+      { s3_key: key, derivedKey: tinyKey, error: err.message },
+      "Tiny poster generation failed",
+    );
+  }
 }
 
 async function runWithConcurrency(tasks, concurrency) {
@@ -191,6 +264,7 @@ async function preprocessVideo(originalKey, relativePath, logger, opts = {}) {
     const cached = await checkCache(derivedKey);
     if (cached) {
       logger.info({ derivedKey }, "WebP poster already cached, skipping");
+      await warmTinyPoster({ key: originalKey, log: logger });
       return;
     }
 
@@ -198,6 +272,7 @@ async function preprocessVideo(originalKey, relativePath, logger, opts = {}) {
       await createWebpPosterVariant(originalBuffer);
     await saveToCache(derivedKey, buffer, contentType);
     logger.info({ derivedKey, size: buffer.length }, "WebP poster created");
+    await warmTinyPoster({ key: originalKey, posterBuffer: buffer, log: logger });
   };
 
   const tasks = [snapshotTask, webpTask];
@@ -338,6 +413,9 @@ module.exports = {
   getVariantUrls,
   snapshotCacheKey,
   webpCacheKey,
+  tinyPosterCacheKey,
+  tinyFromPoster,
+  warmTinyPoster,
   instantCacheKey,
   createWebpPosterVariant,
   createWebpPosterVariantFromPath,
@@ -346,5 +424,7 @@ module.exports = {
   instantParams,
   createInstantVariant,
   SNAPSHOT_SECOND,
+  TINY_POSTER_WIDTH,
+  TINY_POSTER_QUALITY,
   VIDEO_TRANSFORM_PRESETS,
 };

@@ -17,6 +17,7 @@ const {
   instantCacheKey,
   createInstantVariant,
   createWebpPosterVariant,
+  warmTinyPoster,
 } = require("../services/videoPreprocessor");
 const { getStoryUrls } = require("../services/storyVideoService");
 const { probeMedia, extractSnapshot } = require("../processors/videoProcessor");
@@ -268,6 +269,7 @@ async function uploadRoutes(fastify) {
         item.durationSeconds = info.durationSeconds;
 
         // Synchronous, cheap: posters (needed immediately by image targets).
+        let posterBuffer;
         try {
           const snapKey = snapshotCacheKey(item.key);
           if (!(await checkCache(snapKey))) {
@@ -278,10 +280,13 @@ async function uploadRoutes(fastify) {
           if (!(await checkCache(posterKey))) {
             const poster = await createWebpPosterVariant(buffer);
             await saveToCache(posterKey, poster.buffer, poster.contentType);
+            posterBuffer = poster.buffer;
           }
         } catch (err) {
           request.log.error({ s3_key: item.key, error: err.message }, "Poster generation failed");
         }
+        // The tiny poster is a resize of the poster. A failure is only logged.
+        await warmTinyPoster({ key: item.key, posterBuffer, log: request.log });
 
         // Synchronous only when the source won't play in a browser as-is.
         if (!isWebPlayable(info)) {
@@ -423,6 +428,7 @@ async function uploadRoutes(fastify) {
         const info = item._info;
         delete item._info; // remove internal stash before response
 
+        let posterBuffer;
         try {
           const snapKey = snapshotCacheKey(item.key);
           if (!(await checkCache(snapKey))) {
@@ -433,10 +439,12 @@ async function uploadRoutes(fastify) {
           if (!(await checkCache(posterKey))) {
             const poster = await createWebpPosterVariant(buffer);
             await saveToCache(posterKey, poster.buffer, poster.contentType);
+            posterBuffer = poster.buffer;
           }
         } catch (err) {
           request.log.error({ s3_key: item.key, error: err.message }, "Poster generation failed");
         }
+        await warmTinyPoster({ key: item.key, posterBuffer, log: request.log });
 
         if (!isWebPlayable(info)) {
           try {

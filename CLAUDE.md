@@ -48,6 +48,11 @@ npm run migrate:full # --limit 0 (unlimited)
 npm run preprocess-videos
 npm run preprocess-videos:dry
 
+# Backfill the tiny poster (?target=tiny) for already-uploaded videos.
+# Resizes each cached poster.webp; no ffmpeg, no video download.
+npm run preprocess-video-tiny
+npm run preprocess-video-tiny:dry
+
 # Backfill the tiny w_24/f_webp/q_25 copy for already-uploaded images
 npm run preprocess-images
 npm run preprocess-images:dry
@@ -70,7 +75,8 @@ There is **no test runner, linter, or formatter** configured. `ffmpeg`/`ffprobe`
 ### Image vs. video behavior diverges sharply
 
 - **Images** (`handleImage`): URL transform params are honored **except format is forced to `webp`** for normal browsers (JPEG for social crawlers, see `resolveDefaultImageFormat` + `isSocialCrawler`). The one exception is `f_svg` on a `.svg` source, which serves the original untouched. `q_auto[:eco|low|good|best]` is resolved to a concrete integer (`resolveQAuto`) *before* hashing, to keep cache keys deterministic.
-- **Videos** (`handleVideo`): **all URL transform params are ignored.** Variants are selected only via the `?target=` query param: `snapshot` (1s webp frame), `webp` (poster), `preview` (short clip), `story` / `story-fallback` (vertical MP4s), or omitted (`full`). Each target maps to a fixed preset and its own cache key. Videos support HTTP Range requests (206 partial responses) for `full`/`preview`/`story` targets; snapshot/webp do not.
+- **Videos** (`handleVideo`): **all URL transform params are ignored.** Variants are selected only via the `?target=` query param: `snapshot` (1s webp frame), `webp` (poster), `tiny` (24 px wide, q 25 webp of the poster frame, a few hundred bytes), `preview` (short clip), `story` / `story-fallback` (vertical MP4s), or omitted (`full`). Each target maps to a fixed preset and its own cache key. Videos support HTTP Range requests (206 partial responses) for `full`/`preview`/`story` targets; snapshot/webp/tiny do not.
+- **`tiny` is made from the poster, not from the video** (`tinyFromPoster` in `videoPreprocessor.js`, a sharp resize). Every place that makes the poster calls `warmTinyPoster` after it (single, bulk and gated upload, and the backfill's `webpTask`); a failure is logged, never fatal. On a cache miss, `handleVideo` resizes the cached poster first and fetches the original only when the poster is missing too (then it saves both). Old videos: `npm run preprocess-video-tiny[:dry]` (`preprocess-videos.js --tiny-only`, no ffmpeg; videos with no poster are reported, not processed).
 
 ### Video variant presets live in services, not the route
 

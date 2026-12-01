@@ -28,6 +28,8 @@ const {
 const {
   snapshotCacheKey,
   webpCacheKey,
+  tinyPosterCacheKey,
+  tinyFromPoster,
   createWebpPosterVariant,
   previewParams,
   fullParams,
@@ -84,7 +86,7 @@ const PLACEHOLDER_IMAGE_EXTENSIONS = new Set([
 
 // Video targets that produce a still frame. Byte targets keep their JSON
 // errors: a <video> element cannot play a WebP (design D7).
-const PLACEHOLDER_VIDEO_TARGETS = new Set(["snapshot", "webp"]);
+const PLACEHOLDER_VIDEO_TARGETS = new Set(["snapshot", "webp", "tiny"]);
 
 function isPlaceholderImageExtension(filePath) {
   const extension = String(filePath || "")
@@ -713,6 +715,7 @@ async function transformRoutes(fastify) {
       "snapshot",
       "preview",
       "webp",
+      "tiny",
       "story",
       "story-fallback",
       "",
@@ -720,7 +723,7 @@ async function transformRoutes(fastify) {
     if (!validTargets.includes(target)) {
       return reply.code(400).send({
         error:
-          "Invalid target. Use snapshot, preview, webp, story, story-fallback, or omit for full video",
+          "Invalid target. Use snapshot, preview, webp, tiny, story, story-fallback, or omit for full video",
       });
     }
 
@@ -734,6 +737,9 @@ async function transformRoutes(fastify) {
     } else if (target === "webp") {
       derivedKey = webpCacheKey(originalKey);
       variantName = "webp";
+    } else if (target === "tiny") {
+      derivedKey = tinyPosterCacheKey(originalKey);
+      variantName = "tiny";
     } else if (target === "preview") {
       variantParams = previewParams();
       derivedKey = generateDerivedKey(originalKey, variantParams);
@@ -752,7 +758,8 @@ async function transformRoutes(fastify) {
       variantName = "full";
     }
 
-    const allowsRange = variantName !== "snapshot" && variantName !== "webp";
+    // Still images (snapshot, webp, tiny) are sent whole: no range requests.
+    const allowsRange = !PLACEHOLDER_VIDEO_TARGETS.has(variantName);
 
     // ── 1. Cache hit (fast path) ────────────────────────────────────────
     if (await checkCache(derivedKey)) {
@@ -928,11 +935,25 @@ async function transformRoutes(fastify) {
         return reply.send(buffer);
       }
 
+      // ── 3a. Tiny: start from the cached poster when there is one ──────
+      // Resizing the 720 px poster takes a few milliseconds. Building from the
+      // original means downloading the whole video and running ffmpeg, so that
+      // happens only when the poster is missing too.
+      let posterBuffer = null;
+      if (variantName === "tiny") {
+        const posterKey = webpCacheKey(originalKey);
+        if (await checkCache(posterKey)) {
+          posterBuffer = (await getFromCache(posterKey)).buffer;
+        }
+      }
+
       // ── 3. Fetch original from S3 ─────────────────────────────────────
       let originalBuffer;
       try {
-        const original = await getObjectBuffer(originalKey);
-        originalBuffer = original.buffer;
+        if (!posterBuffer) {
+          const original = await getObjectBuffer(originalKey);
+          originalBuffer = original.buffer;
+        }
       } catch (err) {
         const eligible = PLACEHOLDER_VIDEO_TARGETS.has(variantName);
 
@@ -1004,6 +1025,36 @@ async function transformRoutes(fastify) {
       } else if (variantName === "webp") {
         ({ buffer, contentType } =
           await createWebpPosterVariant(originalBuffer));
+      } else if (variantName === "tiny") {
+        if (!posterBuffer) {
+          // No poster either: make it from the video and save it too, so the
+          // next ?target=webp request is a cache hit.
+          const poster = await createWebpPosterVariant(originalBuffer);
+          posterBuffer = poster.buffer;
+          try {
+            await saveToCache(
+              webpCacheKey(originalKey),
+              poster.buffer,
+              poster.contentType,
+            );
+          } catch (cacheErr) {
+            request.log.error(
+              {
+                service: "media-serving",
+                component: "TransformRoute",
+                env: process.env.NODE_ENV,
+                request_id: request.id,
+                file_path: filePath,
+                video_target: variantName,
+                derived_key: webpCacheKey(originalKey),
+                exception: cacheErr.constructor?.name || "Error",
+                error_message: cacheErr.message,
+              },
+              "Failed to write poster while making tiny poster",
+            );
+          }
+        }
+        ({ buffer, contentType } = await tinyFromPoster(posterBuffer));
       } else if (variantName === "story") {
         ({ buffer, contentType } = await processVideo(
           originalBuffer,
