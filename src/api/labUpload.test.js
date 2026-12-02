@@ -132,3 +132,13 @@ test("saveFrames returns no frames when the video has none to read", async () =>
   });
   assert.deepEqual(frames, []);
 });
+
+test("the lab upload route allows 120 requests per minute", async () => {
+  const app = buildApp();
+  try {
+    const res = await app.inject({ method: "POST", url: "/lab/upload" });
+    assert.equal(res.headers["x-ratelimit-limit"], "120");
+  } finally {
+    await app.close();
+  }
+});

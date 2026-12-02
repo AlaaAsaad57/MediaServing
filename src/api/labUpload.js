@@ -83,7 +83,10 @@ async function saveFrames(buffer, deps = frameDeps) {
 async function labUploadRoutes(fastify) {
   fastify.post(
     "/lab/upload",
-    { config: { rateLimit: { max: 30, timeWindow: 60_000 } } },
+    // 120 a minute: the dashboard's Add Product panel sends up to 40 files at
+    // once, and each can be sent again up to 2 times (40 x 3 = 120).
+    // Temporary: remove when the panel uploads through the ticket flow.
+    { config: { rateLimit: { max: 120, timeWindow: 60_000 } } },
     async (request, reply) => {
       const noFile = { error: 'Send one file in the field "file"' };
       if (!request.isMultipart()) return reply.code(400).send(noFile);
