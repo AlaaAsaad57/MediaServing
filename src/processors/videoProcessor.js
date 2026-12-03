@@ -7,6 +7,7 @@ const sharp = require("sharp");
 const { extractMediaInfo } = require("../utils/mediaProbe");
 
 const FFMPEG_BIN = process.env.FFMPEG_PATH || "ffmpeg";
+const { sceneChanges, SIZE: SCENE_SIZE } = require("./sceneChanges");
 const FFPROBE_BIN = process.env.FFPROBE_PATH || "ffprobe";
 const FFMPEG_X264_PRESET = process.env.FFMPEG_X264_PRESET || "veryfast";
 const FFMPEG_X265_PRESET = process.env.FFMPEG_X265_PRESET || "veryfast";
@@ -127,6 +128,52 @@ function extractFrame(inputPath, timeSec) {
       resolve(Buffer.concat(chunks));
     });
     proc.on("error", reject);
+  });
+}
+
+/**
+ * The times (seconds) where the picture changes a lot: a new scene, a new
+ * colour, a new angle (colour-aware: sceneChanges.js). ffmpeg sends the video
+ * as tiny 16 x 16 RGB frames, 2 a second (fewer for a video over 4 minutes,
+ * so at most about 480 frames). Stops after `timeoutMs`: a long video then
+ * gives the changes found so far.
+ *
+ * @param {string} inputPath
+ * @param {number} durationSec
+ * @param {{ timeoutMs?: number }} [opts]
+ * @returns {Promise<number[]>}
+ */
+function detectSceneTimes(inputPath, durationSec, { timeoutMs = 20_000 } = {}) {
+  const fps = Math.min(2, 480 / Math.max(durationSec, 1));
+  return new Promise((resolve, reject) => {
+    const args = [
+      "-hide_banner",
+      "-loglevel",
+      "error",
+      "-i",
+      inputPath,
+      "-an",
+      "-vf",
+      `fps=${fps.toFixed(4)},scale=${SCENE_SIZE}:${SCENE_SIZE}`,
+      "-f",
+      "rawvideo",
+      "-pix_fmt",
+      "rgb24",
+      "-",
+    ];
+    const proc = spawn(FFMPEG_BIN, args, { stdio: ["ignore", "pipe", "ignore"] });
+    const chunks = [];
+    proc.stdout.on("data", (d) => chunks.push(d));
+    const timer = setTimeout(() => proc.kill("SIGKILL"), timeoutMs);
+    proc.on("close", (code, signal) => {
+      clearTimeout(timer);
+      if (code !== 0 && signal !== "SIGKILL") return reject(new Error(`scene detect failed (${code})`));
+      resolve(sceneChanges(Buffer.concat(chunks), fps));
+    });
+    proc.on("error", (err) => {
+      clearTimeout(timer);
+      reject(err);
+    });
   });
 }
 
@@ -608,6 +655,9 @@ module.exports = {
   probeMediaFromPath,
   extractSnapshotFromPath,
   extractRawFrameFromPath,
+  // One frame at a time already inside the video (no probe): the lab frames.
+  extractFrameAt: extractFrame,
+  detectSceneTimes,
   tmpPath,
   cleanup,
 };
