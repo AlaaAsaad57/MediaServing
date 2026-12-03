@@ -74,7 +74,7 @@ test("POST /lab/upload with a PDF answers 415", async () => {
   }
 });
 
-test("POST /lab/upload needs no X-API-Key and returns a photo with a dhash", async () => {
+test("POST /lab/upload needs no X-API-Key and returns a photo with a dhash and a chash", async () => {
   const png = await sharp({
     create: { width: 20, height: 10, channels: 3, background: "#336699" },
   })
@@ -91,6 +91,8 @@ test("POST /lab/upload needs no X-API-Key and returns a photo with a dhash", asy
     const body = res.json();
     assert.equal(body.kind, "photo");
     assert.match(body.dhash, /^[0-9a-f]{16}$/);
+    // #336699 in all 64 cells: the colour fingerprint of a flat photo.
+    assert.equal(body.chash, "336699".repeat(64));
     assert.equal(body.width, 20);
     assert.equal(body.height, 10);
     assert.deepEqual(body.frames, []);
@@ -122,6 +124,8 @@ test("saveFrames skips a frame ffmpeg cannot read and keeps the others", async (
   assert.equal(frames.length, 2);
   assert.equal(saved.length, 2);
   assert.match(frames[0].url, /^\/image\/upload\/lab\/frames\/.+\.jpg$/);
+  assert.match(frames[0].dhash, /^[0-9a-f]{16}$/);
+  assert.match(frames[0].chash, /^[0-9a-f]{384}$/);
 });
 
 test("saveFrames returns no frames when the video has none to read", async () => {

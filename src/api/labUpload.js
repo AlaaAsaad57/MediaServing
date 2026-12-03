@@ -28,7 +28,7 @@ const {
   tmpPath,
   cleanup,
 } = require("../processors/videoProcessor");
-const { dhash } = require("../utils/dhash");
+const { dhash, chash } = require("../utils/dhash");
 
 const PHOTO_MAX_BYTES = 20 * 1024 * 1024;
 const VIDEO_MAX_BYTES = 100 * 1024 * 1024;
@@ -72,7 +72,7 @@ async function saveFrames(buffer, deps = frameDeps) {
       const jpeg = await sharp(raw).jpeg({ quality: 85 }).toBuffer();
       const name = `${randomUUID()}.jpg`;
       await deps.store(`originals/lab/frames/${name}`, jpeg, "image/jpeg");
-      frames.push({ url: `/image/upload/lab/frames/${name}`, dhash: await dhash(jpeg) });
+      frames.push({ url: `/image/upload/lab/frames/${name}`, dhash: await dhash(jpeg), chash: await chash(jpeg) });
     }
     return frames;
   } finally {
@@ -117,6 +117,7 @@ async function labUploadRoutes(fastify) {
           width: meta.width ?? null,
           height: meta.height ?? null,
           dhash: await dhash(buffer),
+          chash: await chash(buffer),
           frames: [],
         });
       }
@@ -132,6 +133,7 @@ async function labUploadRoutes(fastify) {
         width: null,
         height: null,
         dhash: null,
+        chash: null,
         frames,
       });
     },
