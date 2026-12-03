@@ -16,6 +16,7 @@ const { parseSingleRangeHeader } = require("../utils/rangeRequest");
 const {
   checkCache,
   getFromCache,
+  getFromCacheIfExists,
   getCacheMetadata,
   saveToCache,
 } = require("../services/cacheService");
@@ -582,14 +583,15 @@ async function transformRoutes(fastify) {
     const originalKey = `originals/${filePath}`;
     const derivedKey = generateDerivedKey(originalKey, params);
 
-    if (await checkCache(derivedKey)) {
-      const { buffer, contentType } = await getFromCache(derivedKey);
-      reply.header("Content-Type", contentType);
+    // One S3 GET answers "is it cached?" and "what are the bytes?".
+    const cached = await getFromCacheIfExists(derivedKey);
+    if (cached) {
+      reply.header("Content-Type", cached.contentType);
       setMediaCacheHeaders(reply);
       setImageDeliveryHeaders(reply);
       reply.header("X-Cache", "HIT");
       stampLogExtra(request, { isVideo: false, filePath, cacheStatus: "HIT" });
-      return reply.send(buffer);
+      return reply.send(cached.buffer);
     }
 
     const locked = await acquireLock(derivedKey);
@@ -601,9 +603,9 @@ async function transformRoutes(fastify) {
       });
 
     try {
-      if (await checkCache(derivedKey)) {
-        const { buffer, contentType } = await getFromCache(derivedKey);
-        reply.header("Content-Type", contentType);
+      const cachedNow = await getFromCacheIfExists(derivedKey);
+      if (cachedNow) {
+        reply.header("Content-Type", cachedNow.contentType);
         setMediaCacheHeaders(reply);
         setImageDeliveryHeaders(reply);
         reply.header("X-Cache", "HIT");
@@ -612,7 +614,7 @@ async function transformRoutes(fastify) {
           filePath,
           cacheStatus: "HIT",
         });
-        return reply.send(buffer);
+        return reply.send(cachedNow.buffer);
       }
 
       let original;
