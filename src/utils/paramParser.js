@@ -17,7 +17,9 @@ const VALID_IMAGE_FORMATS = new Set([
 const VALID_VIDEO_FORMATS = new Set(["mp4", "webm"]);
 const VALID_FORMATS = new Set([...VALID_IMAGE_FORMATS, ...VALID_VIDEO_FORMATS]);
 // Canonical Cloudinary-style crop modes we expose in URLs.
-const VALID_FITS = new Set(["fill", "pad", "fit", "scale", "crop"]);
+// `lpad` and `limit` work like `pad` and `fit`, but never make a picture
+// bigger than its original (see noUpscaleBox in imageProcessor.js).
+const VALID_FITS = new Set(["fill", "pad", "fit", "scale", "crop", "lpad", "limit"]);
 // Backward-compatible aliases that are normalized to canonical values.
 const FIT_ALIASES = {
   cover: "fill",

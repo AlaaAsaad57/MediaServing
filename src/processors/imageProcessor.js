@@ -20,13 +20,41 @@ async function getAutoBackground(buffer) {
   };
 }
 
+/**
+ * The box for `c_lpad` / `c_limit`: never bigger than the source.
+ *
+ * Both sides set: when the source would have to grow to fill the box, shrink
+ * the box by the same factor instead. The shape stays the same, so the page
+ * looks the same (the browser stretches the picture), but the file holds no
+ * made-up pixels. One side set: that side stops at the source side.
+ */
+function noUpscaleBox(box, source) {
+  const { w, h } = box;
+  if (w && h) {
+    const scale = Math.min(w / source.width, h / source.height);
+    if (scale <= 1) return { w, h };
+    return { w: Math.round(w / scale), h: Math.round(h / scale) };
+  }
+  if (w) return { w: Math.min(w, source.width) };
+  if (h) return { h: Math.min(h, source.height) };
+  return {};
+}
+
+const NO_UPSCALE_FITS = new Set(["lpad", "limit"]);
+
 async function processImage(inputBuffer, params) {
   let pipeline = sharp(inputBuffer);
 
   // Resize
+  let box = { w: params.w, h: params.h };
+  if (NO_UPSCALE_FITS.has(params.c) && (box.w || box.h)) {
+    const source = await sharp(inputBuffer).metadata();
+    // An SVG is a vector file: drawing it bigger adds real detail.
+    if (source.format !== "svg") box = noUpscaleBox(box, source);
+  }
   const resizeOptions = {};
-  if (params.w) resizeOptions.width = params.w;
-  if (params.h) resizeOptions.height = params.h;
+  if (box.w) resizeOptions.width = box.w;
+  if (box.h) resizeOptions.height = box.h;
 
   // Cloudinary-like crop semantics:
   // c_fill/c_crop -> sharp cover, c_fit -> inside, c_scale -> fill (stretch), c_pad -> contain + background.
@@ -36,10 +64,12 @@ async function processImage(inputBuffer, params) {
     fit: "inside",
     scale: "fill",
     pad: "contain",
+    lpad: "contain",
+    limit: "inside",
   };
   if (params.c) resizeOptions.fit = fitMap[params.c] || params.c;
 
-  if (params.c === "pad" && params.b) {
+  if ((params.c === "pad" || params.c === "lpad") && params.b) {
     if (params.b === "auto") {
       resizeOptions.background = await getAutoBackground(inputBuffer);
     } else {
@@ -90,4 +120,4 @@ async function processImage(inputBuffer, params) {
   return { buffer, contentType };
 }
 
-module.exports = { processImage };
+module.exports = { processImage, noUpscaleBox };
