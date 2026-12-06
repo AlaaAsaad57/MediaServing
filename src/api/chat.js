@@ -91,7 +91,9 @@ function publicUrl(request, pathname) {
  * value would make the PUT itself fail. Anything that will not survive a header
  * is therefore dropped rather than mangled, and the download route falls back to
  * the UUID. Quotes and backslashes go too, since the value is interpolated into
- * a Content-Disposition filename.
+ * a Content-Disposition filename. Repeated spaces become one space: the
+ * S3-compatible store rejects a header value with spaces in a row (403
+ * SignatureDoesNotMatch), while AWS S3 accepts it.
  */
 function asciiName(filename) {
   return path
@@ -99,6 +101,7 @@ function asciiName(filename) {
     // eslint-disable-next-line no-control-regex
     .replace(/[^\x20-\x7E]/g, "")
     .replace(/["\\]/g, "")
+    .replace(/ {2,}/g, " ")
     .trim()
     .slice(0, 100);
 }
@@ -334,3 +337,4 @@ async function chatRoutes(fastify) {
 }
 
 module.exports = chatRoutes;
+module.exports.asciiName = asciiName;
