@@ -127,15 +127,16 @@ function sanitizeFilePath(filePath) {
   return cleaned;
 }
 
-// Prefer an explicit public base (e.g. behind a CDN/proxy); otherwise derive
-// from the request. trustProxy is on, so request.protocol already honours
-// X-Forwarded-Proto, and the Host header carries any non-default port.
+// The base comes only from PUBLIC_BASE_URL (or MEDIA_PUBLIC_BASE_URL). We never
+// build it from the Host header, because a client can send any Host.
+// src/index.js refuses to start without one of the two variables.
 function buildAbsoluteUrl(request, pathname) {
-  const configured = process.env.PUBLIC_BASE_URL;
-  const base = configured
-    ? configured.replace(/\/+$/, "")
-    : `${request.protocol}://${request.headers.host}`;
-  return `${base}${pathname}`;
+  const configured =
+    process.env.PUBLIC_BASE_URL || process.env.MEDIA_PUBLIC_BASE_URL;
+  if (!configured) {
+    throw new Error("PUBLIC_BASE_URL is not set");
+  }
+  return `${configured.replace(/\/+$/, "")}${pathname}`;
 }
 
 function isFileTooLargeError(err) {

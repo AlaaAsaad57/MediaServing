@@ -69,18 +69,18 @@ const chatFileRateLimit = {
 /**
  * The chat client renders these URLs directly, so they must be absolute.
  *
- * `MEDIA_PUBLIC_BASE_URL` is the media host and already exists in both env
- * files. Without it we derive the origin from the request, as the spreadsheet
- * route does: `trustProxy` is on, so `request.protocol` honours
- * X-Forwarded-Proto and the Host header carries any non-default port.
+ * The base comes only from `MEDIA_PUBLIC_BASE_URL` (or `PUBLIC_BASE_URL`).
+ * We never build it from the Host header: a client can send any Host, and the
+ * URL is stored in chat records. `src/index.js` refuses to start without the
+ * variable, so the throw below is a last guard, not the normal path.
  */
 function publicUrl(request, pathname) {
   const configured =
     process.env.MEDIA_PUBLIC_BASE_URL || process.env.PUBLIC_BASE_URL;
-  const base = configured
-    ? configured.replace(/\/+$/, "")
-    : `${request.protocol}://${request.headers.host}`;
-  return `${base}${pathname}`;
+  if (!configured) {
+    throw new Error("MEDIA_PUBLIC_BASE_URL is not set");
+  }
+  return `${configured.replace(/\/+$/, "")}${pathname}`;
 }
 
 /**
@@ -197,6 +197,7 @@ async function chatRoutes(fastify) {
             "detailed_error": null,
             "data": {
                 "file_path":publicUrl(request, `/chat/file/${filename}`),
+                "path": `/chat/file/${filename}`,
                  key,
                 filename,
                 originalName: part.filename ?? null,
@@ -338,3 +339,4 @@ async function chatRoutes(fastify) {
 
 module.exports = chatRoutes;
 module.exports.asciiName = asciiName;
+module.exports.publicUrl = publicUrl;
