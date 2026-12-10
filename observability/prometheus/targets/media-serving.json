@@ -1,7 +1,7 @@
 [
   {
     "targets": [
-      "host.docker.internal:4001"
+      "10.70.10.30:8181"
     ],
     "labels": {
       "service": "media-serving",
