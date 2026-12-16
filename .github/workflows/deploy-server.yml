@@ -38,10 +38,12 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       # Same major version as the Dockerfile.
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
-      - run: npm install -g pnpm@9
+      # 10, not the Dockerfile's 9: pnpm 9 refuses our pnpm-workspace.yaml, which
+      # the Docker build does not copy.
+      - run: npm install -g pnpm@10
       - run: pnpm install --frozen-lockfile
       - run: npm test
 
