@@ -25,12 +25,18 @@ const QUOTA_PREFIX = "upload:quota:";
 
 let redis = null;
 let ready = false;
+// A failed command says only "max retries reached". This is the real reason.
+let lastConnectionError = null;
 
 function client() {
   if (redis) return redis;
   redis = createRedisClient();
-  redis.on("error", () => {
+  redis.on("error", (err) => {
     ready = false;
+    lastConnectionError = err;
+  });
+  redis.on("ready", () => {
+    lastConnectionError = null;
   });
   redis
     .connect()
@@ -59,6 +65,9 @@ async function withStore(fn) {
     return result;
   } catch (err) {
     ready = false;
+    if (lastConnectionError && err !== lastConnectionError) {
+      err.cause ??= lastConnectionError;
+    }
     throw new StoreUnavailableError(err);
   }
 }

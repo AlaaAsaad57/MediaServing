@@ -15,6 +15,7 @@ const {
   storyVideoParams,
   storyFallbackVideoParams,
 } = require("./storyVideoService");
+const { describeError } = require("../utils/logging");
 
 // TASK concurrency — how many encodes run at once *within* one job. The worker's
 // JOB concurrency is a separate setting (`VIDEO_JOB_CONCURRENCY`, read only by
@@ -73,12 +74,12 @@ async function generatePolishedVariants(originalKey, relativePath, opts, logger)
 
   const make = (derivedKey, params, label) => async () => {
     if (await checkCache(derivedKey)) {
-      logger.info({ derivedKey }, `${label} already cached, skipping`);
+      logger.info({ derived_key: derivedKey }, `${label} already cached, skipping`);
       return;
     }
     const { buffer, contentType } = await processVideo(buf, params);
     await putObject(derivedKey, buffer, contentType, metadata);
-    logger.info({ derivedKey, size: buffer.length }, `${label} created`);
+    logger.info({ derived_key: derivedKey, size: buffer.length }, `${label} created`);
   };
 
   // The instant variant: a normalised MP4 for sources a browser will not play
@@ -92,13 +93,13 @@ async function generatePolishedVariants(originalKey, relativePath, opts, logger)
     try {
       info = await probeMedia(buf);
     } catch (err) {
-      logger.error({ originalKey, error: err.message }, "Probe failed; skipping instant variant");
+      logger.error({ s3_key: originalKey, ...describeError(err) }, "Probe failed; skipping instant variant");
       return;
     }
     if (isWebPlayable(info)) return;
     const { buffer, contentType } = await createInstantVariant(buf);
     await putObject(derivedKey, buffer, contentType, metadata);
-    logger.info({ derivedKey, size: buffer.length }, "Instant variant created");
+    logger.info({ derived_key: derivedKey, size: buffer.length }, "Instant variant created");
   };
 
   let tasks;
@@ -127,9 +128,9 @@ async function generatePolishedVariants(originalKey, relativePath, opts, logger)
     .map((r) => r.reason);
   if (failures.length > 0) {
     for (const f of failures) {
-      logger.error({ error: f?.message }, "Video variant generation failed");
+      logger.error(describeError(f), "Video variant generation failed");
     }
-    throw new Error("One or more video variants failed to generate");
+    throw new Error("One or more video variants failed to generate", { cause: failures[0] });
   }
 }
 

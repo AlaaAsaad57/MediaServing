@@ -17,6 +17,7 @@
 // safe by construction.
 
 const { PassThrough } = require("stream");
+const { onAborted } = require("./uploadAborted");
 
 // Enough for every signature below, including text/XML header inspections for SVG.
 const SIGNATURE_BYTES = 512;
@@ -242,6 +243,7 @@ function readHead(source, n = SIGNATURE_BYTES) {
       source.removeListener("readable", onReadable);
       source.removeListener("end", onEnd);
       source.removeListener("error", onError);
+      stopWatching();
     }
     function onReadable() {
       let chunk;
@@ -264,6 +266,7 @@ function readHead(source, n = SIGNATURE_BYTES) {
       reject(err);
     }
 
+    const stopWatching = onAborted(source, onError);
     source.on("readable", onReadable);
     source.on("end", onEnd);
     source.on("error", onError);
@@ -279,6 +282,7 @@ function prependHead(head, source) {
   if (head && head.length) out.write(head);
   source.pipe(out);
   source.on("error", (err) => out.destroy(err));
+  onAborted(source, (err) => out.destroy(err));
   return out;
 }
 

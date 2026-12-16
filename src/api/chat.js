@@ -25,7 +25,6 @@ const {
   isInlineSafeContentType,
   SIGNATURE_BYTES,
 } = require("../utils/byteSniffer");
-const { StoreUnavailableError } = require("../services/ticketService");
 const {
   toInt,
   isTooLargeError,
@@ -33,12 +32,14 @@ const {
   assertNotTruncated,
   gatedUploadRateLimit,
   forbidden,
+  storeUnavailable,
   consumeTicket,
   attributionMetadata,
   normaliseContact,
   storeStream,
   objectKey,
 } = require("./gatedSupport");
+const { setErrorCode } = require("../utils/logging");
 
 // Every chat object lives under this one prefix, and the download route below
 // hard-prefixes the same string.
@@ -137,12 +138,9 @@ async function chatRoutes(fastify) {
     async (request, reply) => {
       let record;
       try {
-        record = await consumeTicket(request);
+        record = await consumeTicket(request, "ChatUploadRoute");
       } catch (err) {
-        if (err instanceof StoreUnavailableError) {
-          return reply.code(503).send({ error: "Service unavailable" });
-        }
-        throw err;
+        return storeUnavailable(request, reply, err);
       }
       if (!record) return forbidden(reply);
 
@@ -167,6 +165,7 @@ async function chatRoutes(fastify) {
 
           const key = objectKey(CHAT_PREFIX, sniffed.extension);
           const size = await storeStream({
+            request,
             source,
             key,
             contentType: sniffed.contentType,
@@ -209,6 +208,7 @@ async function chatRoutes(fastify) {
           });
         }
 
+        setErrorCode(request, "file_missing");
         return reply.code(400).send({ message: "File is required", error: "File is required","code": 400,  "isSuccessful": false,});
       } catch (err) {
         if (isTooLargeError(err)) {
@@ -228,6 +228,7 @@ async function chatRoutes(fastify) {
     async (request, reply) => {
       const relativePath = sanitizeChatPath(request.params["*"]);
       if (!relativePath) {
+        setErrorCode(request, "empty_path");
         return reply.code(400).send({ error: "File path is required" });
       }
 

@@ -14,7 +14,6 @@ const path = require("path");
 
 const { putObject } = require("../storage/s3Client");
 const { checkCache } = require("../services/cacheService");
-const { StoreUnavailableError } = require("../services/ticketService");
 const {
   sniff,
   isVideoKind,
@@ -34,12 +33,14 @@ const {
   assertNotTruncated,
   gatedUploadRateLimit,
   forbidden,
+  storeUnavailable,
   consumeTicket,
   attributionMetadata,
   normaliseContact,
   storeStream,
   objectKey,
 } = require("./gatedSupport");
+const { describeError, setErrorCode, timeStep } = require("../utils/logging");
 const {
   probeMediaFromPath,
   extractSnapshotFromPath,
@@ -108,7 +109,7 @@ async function buildVideoDerivatives({ tempPath, key, metadata, story, log }) {
   } catch (err) {
     // Poster failures are logged, not fatal: the delivery route can still make
     // them on demand.
-    log.error({ s3_key: key, error: err.message }, "Poster generation failed");
+    log.error({ s3_key: key, ...describeError(err) }, "Poster generation failed");
   }
   // The tiny poster is a resize of the poster, stored with the same attribution.
   // A failure is only logged.
@@ -127,7 +128,7 @@ async function buildVideoDerivatives({ tempPath, key, metadata, story, log }) {
     },
     log,
   ).catch((err) =>
-    log.error({ s3_key: key, error: err.message }, "enqueue failed"),
+    log.error({ s3_key: key, ...describeError(err) }, "enqueue failed"),
   );
 
   return info;
@@ -141,12 +142,9 @@ async function gatedUploadRoutes(fastify) {
     async (request, reply) => {
       let record;
       try {
-        record = await consumeTicket(request);
+        record = await consumeTicket(request, "GatedUploadRoute");
       } catch (err) {
-        if (err instanceof StoreUnavailableError) {
-          return reply.code(503).send({ error: "Service unavailable" });
-        }
-        throw err;
+        return storeUnavailable(request, reply, err);
       }
       if (!record) return forbidden(reply);
 
@@ -175,6 +173,7 @@ async function gatedUploadRoutes(fastify) {
           if (isVideo) tempPath = tmpPath("gated");
 
           const size = await storeStream({
+            request,
             source,
             key,
             contentType: sniffed.contentType,
@@ -196,7 +195,9 @@ async function gatedUploadRoutes(fastify) {
           // This route never holds the file in memory, so the tiny copy reads it
           // back from storage.
           if (isImageKind(sniffed.kind)) {
-            await warmTinyPreview({ key, size, metadata, log: request.log });
+            await timeStep(request, "process_ms", () =>
+              warmTinyPreview({ key, size, metadata, log: request.log }),
+            );
           }
 
           if (isVideo) {
@@ -204,13 +205,15 @@ async function gatedUploadRoutes(fastify) {
             if (record.story === true) {
               item.story = { enabled: true, variants: getStoryUrls(relativePath) };
             }
-            const info = await buildVideoDerivatives({
-              tempPath,
-              key,
-              metadata,
-              story: record.story,
-              log: request.log,
-            });
+            const info = await timeStep(request, "process_ms", () =>
+              buildVideoDerivatives({
+                tempPath,
+                key,
+                metadata,
+                story: record.story,
+                log: request.log,
+              }),
+            );
             item.durationSeconds = info.durationSeconds;
           }
 
@@ -228,6 +231,7 @@ async function gatedUploadRoutes(fastify) {
           return reply.code(201).send(item);
         }
 
+        setErrorCode(request, "file_missing");
         return reply.code(400).send({ error: "File is required" });
       } catch (err) {
         if (isTooLargeError(err)) {
@@ -249,12 +253,9 @@ async function gatedUploadRoutes(fastify) {
     async (request, reply) => {
       let record;
       try {
-        record = await consumeTicket(request);
+        record = await consumeTicket(request, "GatedUploadRoute");
       } catch (err) {
-        if (err instanceof StoreUnavailableError) {
-          return reply.code(503).send({ error: "Service unavailable" });
-        }
-        throw err;
+        return storeUnavailable(request, reply, err);
       }
       if (!record) return forbidden(reply);
 
@@ -282,6 +283,7 @@ async function gatedUploadRoutes(fastify) {
 
           const key = objectKey(record.folder, sniffed.extension);
           const size = await storeStream({
+            request,
             source,
             key,
             contentType: sniffed.contentType,
@@ -299,14 +301,17 @@ async function gatedUploadRoutes(fastify) {
       }
 
       if (stored.length === 0 && skipped.length === 0) {
+        setErrorCode(request, "file_missing");
         return reply.code(400).send({ error: "At least one file is required" });
       }
 
       // After the loop, so the multipart stream is not held open while Sharp runs.
-      await runPool(
-        stored.filter((item) => item.isImage),
-        BULK_TINY_PREVIEW_CONCURRENCY,
-        ({ key, size }) => warmTinyPreview({ key, size, metadata, log: request.log }),
+      await timeStep(request, "process_ms", () =>
+        runPool(
+          stored.filter((item) => item.isImage),
+          BULK_TINY_PREVIEW_CONCURRENCY,
+          ({ key, size }) => warmTinyPreview({ key, size, metadata, log: request.log }),
+        ),
       );
 
       request._logExtra = {
@@ -340,12 +345,9 @@ async function gatedUploadRoutes(fastify) {
     async (request, reply) => {
       let record;
       try {
-        record = await consumeTicket(request);
+        record = await consumeTicket(request, "GatedExcelUploadRoute");
       } catch (err) {
-        if (err instanceof StoreUnavailableError) {
-          return reply.code(503).send({ error: "Service unavailable" });
-        }
-        throw err;
+        return storeUnavailable(request, reply, err);
       }
       if (!record) return forbidden(reply);
 
@@ -363,6 +365,7 @@ async function gatedUploadRoutes(fastify) {
           const contentType = EXCEL_CONTENT_TYPES[ext];
           if (!contentType) {
             part.file.resume();
+            setErrorCode(request, "not_a_spreadsheet");
             return reply.code(400).send({
               error: "Only Excel files are allowed (.xlsx, .xls, .xlsm, .xlsb)",
             });
@@ -374,6 +377,7 @@ async function gatedUploadRoutes(fastify) {
           const sniffed = sniff(head);
           if (sniffed.kind !== EXCEL_CONTAINER_BY_EXT[ext]) {
             part.file.resume();
+            setErrorCode(request, "not_a_spreadsheet");
             return reply.code(400).send({
               error:
                 "File content does not match a valid Excel file (.xlsx, .xls, .xlsm, .xlsb)",
@@ -383,6 +387,7 @@ async function gatedUploadRoutes(fastify) {
           const source = prependHead(head, part.file);
           const key = objectKey(record.folder, ext);
           const size = await storeStream({
+            request,
             source,
             key,
             contentType,
@@ -411,6 +416,7 @@ async function gatedUploadRoutes(fastify) {
           });
         }
 
+        setErrorCode(request, "file_missing");
         return reply.code(400).send({ error: "File is required" });
       } catch (err) {
         if (isTooLargeError(err)) {

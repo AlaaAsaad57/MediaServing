@@ -64,8 +64,9 @@ async function cleanup(...files) {
 function probe(inputPath) {
   return new Promise((resolve, reject) => {
     const args = [
+      // "error", not "quiet": the reason goes to stderr and into the log.
       "-v",
-      "quiet",
+      "error",
       "-print_format",
       "json",
       "-show_format",

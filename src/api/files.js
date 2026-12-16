@@ -7,6 +7,8 @@ const {
 } = require("../storage/s3Client");
 const { ValidationError } = require("../utils/paramParser");
 const { detectKind, SIGNATURE_BYTES } = require("../utils/byteSniffer");
+const { setErrorCode } = require("../utils/logging");
+const { onAborted } = require("../utils/uploadAborted");
 
 // Accepted spreadsheet extensions and their canonical content types. The
 // extension is the first gate (browsers report inconsistent mimetypes for
@@ -178,6 +180,7 @@ async function filesRoutes(fastify) {
 
         if (!isExcelFile(part.filename)) {
           part.file.resume();
+          setErrorCode(request, "not_a_spreadsheet");
           return reply.code(400).send({
             error: "Only Excel files are allowed (.xlsx, .xls, .xlsm, .xlsb)",
           });
@@ -198,12 +201,14 @@ async function filesRoutes(fastify) {
           EXCEL_CONTAINER_BY_EXT[ext],
         );
         part.file.on("error", (streamErr) => validator.destroy(streamErr));
+        onAborted(part.file, (abortErr) => validator.destroy(abortErr));
         const validatedStream = part.file.pipe(validator);
 
         try {
           await uploadStream(key, validatedStream, contentType);
         } catch (err) {
           if (err?.code === "EXCEL_INVALID_CONTENT") {
+            setErrorCode(request, "not_a_spreadsheet");
             part.file.destroy(); // reject early — don't drain a huge bad file
             return reply.code(400).send({
               error:
@@ -230,6 +235,7 @@ async function filesRoutes(fastify) {
       }
 
       if (!uploaded) {
+        setErrorCode(request, "file_missing");
         return reply.code(400).send({ error: "File is required" });
       }
 
@@ -261,6 +267,7 @@ async function filesRoutes(fastify) {
     async (request, reply) => {
       const filePath = sanitizeFilePath(request.params["*"]);
       if (!filePath) {
+        setErrorCode(request, "empty_path");
         return reply.code(400).send({ error: "File path is required" });
       }
 

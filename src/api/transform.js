@@ -11,7 +11,10 @@ const { getObjectBuffer, getObjectStream } = require("../storage/s3Client");
 const {
   isInlineSafeContentType,
   isInlineSafeExtension,
+  sniff,
+  SIGNATURE_BYTES,
 } = require("../utils/byteSniffer");
+const { describeError, setErrorCode, timeStep } = require("../utils/logging");
 const { parseSingleRangeHeader } = require("../utils/rangeRequest");
 const {
   checkCache,
@@ -70,6 +73,26 @@ const PLACEHOLDER_REASONS = {
   STORAGE: "storage-error",
   PROCESS: "process-error",
 };
+
+// The same reasons as they appear in the log, next to every other error_code.
+const ERROR_CODE_BY_REASON = {
+  [PLACEHOLDER_REASONS.NOT_FOUND]: "file_not_found",
+  [PLACEHOLDER_REASONS.STORAGE]: "storage_error",
+  [PLACEHOLDER_REASONS.PROCESS]: "processing_failed",
+};
+
+// What a file that could not be processed really is. The first characters tell
+// an HTML or JSON error page, saved as an image, from a damaged image.
+function describeSource(original) {
+  if (!original) return {};
+  const head = original.buffer.subarray(0, SIGNATURE_BYTES);
+  return {
+    source_bytes: original.buffer.length,
+    source_content_type: original.contentType,
+    source_kind: sniff(head).kind || "unrecognised",
+    source_head: head.subarray(0, 40).toString("latin1").replace(/[^\x20-\x7E]/g, "."),
+  };
+}
 
 // Only still-image sources get a placeholder. `isInlineSafeExtension` also
 // admits mp4/mov/webm, and an image body in place of a missing video would be
@@ -311,6 +334,7 @@ async function serveFromCacheOrWait(derivedKey, reply, opts = {}) {
     },
     "Lock wait timeout — processing still in progress, returning 503",
   );
+  setErrorCode(opts.request, "lock_wait_timeout");
   stampLogExtra(opts.request, {
     isVideo: opts.video === true,
     filePath: opts.filePath,
@@ -379,6 +403,7 @@ async function sendPlaceholder(
   stampLogExtra(request, { isVideo, filePath, cacheStatus, videoTarget });
   request._logExtra.placeholder = "yes";
   request._logExtra.placeholder_reason = reason;
+  setErrorCode(request, ERROR_CODE_BY_REASON[reason]);
 
   try {
     const { width, height } = resolvePlaceholderSize(params);
@@ -420,8 +445,7 @@ async function sendPlaceholder(
         env: process.env.NODE_ENV,
         request_id: request.id,
         file_path: filePath,
-        exception: err.constructor?.name || "Error",
-        error_message: err.message,
+        ...describeError(err),
       },
       "Placeholder render failed, falling back to JSON error",
     );
@@ -452,12 +476,14 @@ async function transformRoutes(fastify) {
     const wildcard = request.params["*"];
 
     if (!wildcard) {
+      setErrorCode(request, "empty_path");
       return reply.code(400).send({ error: "File path is required" });
     }
 
     const { transformationSegments, filePath } = parsePath(wildcard);
 
     if (!filePath) {
+      setErrorCode(request, "empty_path");
       return reply.code(400).send({ error: "File path is required" });
     }
 
@@ -467,6 +493,7 @@ async function transformRoutes(fastify) {
     }
 
     if (resourceType !== "image" && resourceType !== "video") {
+      setErrorCode(request, "invalid_resource_type");
       return reply
         .code(400)
         .send({ error: "resourceType must be image or video" });
@@ -481,6 +508,7 @@ async function transformRoutes(fastify) {
           : {};
     } catch (err) {
       if (err instanceof ValidationError) {
+        setErrorCode(request, "invalid_transform");
         return reply.code(400).send({ error: err.message });
       }
       throw err;
@@ -519,8 +547,7 @@ async function transformRoutes(fastify) {
           request_id: request.id,
           file_path: filePath,
           ...(isVideo && { video_target: videoTarget }),
-          exception: err.constructor?.name || "Error",
-          error_message: err.message,
+          ...describeError(err),
         },
         "Media request failed before the handler could answer",
       );
@@ -602,6 +629,8 @@ async function transformRoutes(fastify) {
         filePath,
       });
 
+    // Outside the try, so the last catch can say what the file was.
+    let original;
     try {
       const cachedNow = await getFromCacheIfExists(derivedKey);
       if (cachedNow) {
@@ -617,9 +646,10 @@ async function transformRoutes(fastify) {
         return reply.send(cachedNow.buffer);
       }
 
-      let original;
       try {
-        original = await getObjectBuffer(originalKey);
+        original = await timeStep(request, "storage_read_ms", () =>
+          getObjectBuffer(originalKey),
+        );
       } catch (err) {
         if (err.name === "NoSuchKey" || err.$metadata?.httpStatusCode === 404) {
           return sendPlaceholder(request, reply, {
@@ -636,8 +666,7 @@ async function transformRoutes(fastify) {
             component: "TransformRoute",
             env: process.env.NODE_ENV,
             file_path: filePath,
-            exception: err.constructor?.name || "Error",
-            error_message: err.message,
+            ...describeError(err),
           },
           "Failed to fetch original from S3",
         );
@@ -650,15 +679,16 @@ async function transformRoutes(fastify) {
         });
       }
 
-      const { buffer, contentType } = await processImage(
-        original.buffer,
-        params,
+      const { buffer, contentType } = await timeStep(request, "process_ms", () =>
+        processImage(original.buffer, params),
       );
       // A failed cache *write* must not cost the caller their image: the
       // transform already succeeded, and the outer catch now sends a
       // placeholder (design D12).
       try {
-        await saveToCache(derivedKey, buffer, contentType);
+        await timeStep(request, "storage_write_ms", () =>
+          saveToCache(derivedKey, buffer, contentType),
+        );
       } catch (cacheErr) {
         log?.error(
           {
@@ -667,8 +697,7 @@ async function transformRoutes(fastify) {
             env: process.env.NODE_ENV,
             file_path: filePath,
             derived_key: derivedKey,
-            exception: cacheErr.constructor?.name || "Error",
-            error_message: cacheErr.message,
+            ...describeError(cacheErr),
           },
           "Failed to write derived object to cache, serving uncached",
         );
@@ -689,8 +718,8 @@ async function transformRoutes(fastify) {
           component: "TransformRoute",
           env: process.env.NODE_ENV,
           file_path: filePath,
-          exception: err.constructor?.name || "Error",
-          error_message: err.message,
+          ...describeSource(original),
+          ...describeError(err),
         },
         "Image processing failed",
       );
@@ -723,6 +752,7 @@ async function transformRoutes(fastify) {
       "",
     ];
     if (!validTargets.includes(target)) {
+      setErrorCode(request, "invalid_target");
       return reply.code(400).send({
         error:
           "Invalid target. Use snapshot, preview, webp, tiny, story, story-fallback, or omit for full video",
@@ -988,8 +1018,7 @@ async function transformRoutes(fastify) {
             request_id: request.id,
             file_path: filePath,
             video_target: variantName,
-            exception: err.constructor?.name || "Error",
-            error_message: err.message,
+            ...describeError(err),
           },
           "Failed to fetch video original from S3",
         );
@@ -1049,8 +1078,7 @@ async function transformRoutes(fastify) {
                 file_path: filePath,
                 video_target: variantName,
                 derived_key: webpCacheKey(originalKey),
-                exception: cacheErr.constructor?.name || "Error",
-                error_message: cacheErr.message,
+                ...describeError(cacheErr),
               },
               "Failed to write poster while making tiny poster",
             );
@@ -1083,8 +1111,7 @@ async function transformRoutes(fastify) {
             file_path: filePath,
             video_target: variantName,
             derived_key: derivedKey,
-            exception: cacheErr.constructor?.name || "Error",
-            error_message: cacheErr.message,
+            ...describeError(cacheErr),
           },
           "Failed to write derived video object to cache, serving uncached",
         );
@@ -1147,8 +1174,7 @@ async function transformRoutes(fastify) {
             request_id: request.id,
             file_path: filePath,
             video_target: variantName,
-            exception: err.constructor?.name || "Error",
-            error_message: err.message,
+            ...describeError(err),
           },
           "Video poster processing failed",
         );

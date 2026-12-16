@@ -12,10 +12,12 @@ if (!/^https?:\/\/[^/\s]+\/?$/.test(mediaBase)) {
   process.exit(1);
 }
 const { buildApp } = require("./app");
+const { logCrashes } = require("./utils/logging");
 
 const PORT = process.env.PORT || 3000;
 
 const app = buildApp();
+logCrashes(app.log);
 
 app.listen({ port: PORT, host: "0.0.0.0" }, (err, address) => {
   if (err) {

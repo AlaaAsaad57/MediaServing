@@ -14,10 +14,11 @@ const {
   consumeQuota,
   validateFolder,
   mint,
-  StoreUnavailableError,
   MAX_UPLOAD_BYTES,
   STORY_MAX_UPLOAD_BYTES,
 } = require("../services/ticketService");
+const { storeUnavailable } = require("./gatedSupport");
+const { describeError, setErrorCode } = require("../utils/logging");
 
 function toInt(value, fallback) {
   const parsed = Number.parseInt(value, 10);
@@ -67,7 +68,8 @@ async function ticketRoutes(fastify) {
       const token = bearerToken(request);
       if (!token) {
         // No token at all is "not signed in", the same answer the gateway gives
-        // for a bad one.
+        // for a bad one. Only the log tells the two apart.
+        setErrorCode(request, "token_missing");
         return reply.code(401).send({ error: "Unauthorized" });
       }
 
@@ -80,6 +82,7 @@ async function ticketRoutes(fastify) {
         // caller rotating tokens cannot turn this route into an amplifier.
         const peer = await consumeQuota(`peer:${peerAddress(request)}`, peerMax, 60);
         if (!peer.allowed) {
+          setErrorCode(request, "peer_limit_reached");
           return reply.code(429).send({
             error: "Too Many Requests",
             statusCode: 429,
@@ -91,35 +94,45 @@ async function ticketRoutes(fastify) {
         // collapses behind a proxy and cannot be relied on for it.
         const ceiling = await consumeQuota("gateway", ceilingMax, 60);
         if (!ceiling.allowed) {
+          setErrorCode(request, "gateway_call_limit_reached");
           return reply.code(503).send({ error: "Service unavailable" });
         }
         // Close to the cap: spend one attempt, not two.
         allowRetry = ceiling.remaining > 1;
       } catch (err) {
-        if (err instanceof StoreUnavailableError) {
-          return reply.code(503).send({ error: "Service unavailable" });
-        }
-        throw err;
+        return storeUnavailable(request, reply, err);
       }
 
       const identity = await fetchUserinfo(token, { allowRetry });
       if (identity.status === "unauthenticated") {
         // Never create or assume a guest here.
+        setErrorCode(request, "token_rejected");
         return reply.code(401).send({ error: "Unauthorized" });
       }
       if (identity.status !== "ok") {
         // "My dependency is down" — not the caller's fault, and never "allow".
+        setErrorCode(request, "gateway_unavailable");
+        request.log.error(
+          {
+            component: "MarketGateway",
+            gateway_failure: identity.reason,
+            ...(identity.cause && describeError(identity.cause)),
+          },
+          "Market gateway did not answer the identity check",
+        );
         return reply.code(503).send({ error: "Service unavailable" });
       }
 
       // The flag decides WHO, not WHAT. Both conditions must hold.
       if (!mayUpload(identity.data)) {
+        setErrorCode(request, "upload_not_allowed");
         return reply.code(403).send({ error: "Forbidden" });
       }
 
       const body = request.body || {};
       const folderCheck = validateFolder(body.folder);
       if (!folderCheck.ok) {
+        setErrorCode(request, "invalid_folder");
         return reply.code(400).send({ error: "Invalid folder" });
       }
 
@@ -127,6 +140,7 @@ async function ticketRoutes(fastify) {
       const bulkMax = toInt(process.env.UPLOAD_BULK_MAX_FILES, 50);
       const requestedCount = toInt(body.count, 1);
       if (requestedCount > bulkMax) {
+        setErrorCode(request, "too_many_files");
         return reply.code(400).send({ error: "Too many files requested" });
       }
 
@@ -142,10 +156,7 @@ async function ticketRoutes(fastify) {
           email: identity.data.email,
         });
       } catch (err) {
-        if (err instanceof StoreUnavailableError) {
-          return reply.code(503).send({ error: "Service unavailable" });
-        }
-        throw err;
+        return storeUnavailable(request, reply, err);
       }
 
       request._logExtra = {

@@ -4,6 +4,8 @@ const client = require("prom-client");
 const { Worker } = require("bullmq");
 const { QUEUE_NAME, createQueueConnection } = require("./services/videoQueue");
 const { generatePolishedVariants } = require("./services/videoJobs");
+const { runVideoJob, logJobFailure } = require("./services/videoJobRunner");
+const { createJsonLogger, describeError, logCrashes } = require("./utils/logging");
 const { jobsProcessed, jobsFailed, jobDuration } = require("./services/videoMetrics");
 
 // The worker is a separate process with its own in-memory prom-client registry.
@@ -12,39 +14,8 @@ const { jobsProcessed, jobsFailed, jobDuration } = require("./services/videoMetr
 // the web `app` process cannot see this process's counters.
 client.collectDefaultMetrics();
 
-// Minimal structured logger (pino-style JSON) — pino is not a direct dependency.
-const LEVELS = { trace: 10, debug: 20, info: 30, warn: 40, error: 50, fatal: 60 };
-const configuredLevel = process.env.LOG_LEVEL || "info";
-const configuredLevelNum = LEVELS[configuredLevel] ?? LEVELS.info;
-
-function makeLogger() {
-  function write(levelLabel, levelNum, objOrMsg, msg) {
-    if (levelNum < configuredLevelNum) return;
-    const isObj = objOrMsg !== null && typeof objOrMsg === "object";
-    const entry = {
-      level: levelNum,
-      time: Date.now(),
-      ...(isObj ? objOrMsg : {}),
-      msg: isObj ? msg : objOrMsg,
-    };
-    const line = JSON.stringify(entry);
-    if (levelNum >= LEVELS.error) {
-      process.stderr.write(line + "\n");
-    } else {
-      process.stdout.write(line + "\n");
-    }
-  }
-  return {
-    trace: (o, m) => write("trace", LEVELS.trace, o, m),
-    debug: (o, m) => write("debug", LEVELS.debug, o, m),
-    info:  (o, m) => write("info",  LEVELS.info,  o, m),
-    warn:  (o, m) => write("warn",  LEVELS.warn,  o, m),
-    error: (o, m) => write("error", LEVELS.error, o, m),
-    fatal: (o, m) => write("fatal", LEVELS.fatal, o, m),
-  };
-}
-
-const logger = makeLogger();
+const logger = createJsonLogger({ component: "VideoWorker" });
+logCrashes(logger);
 
 // JOB concurrency — how many jobs run at once. Deliberately a different key from
 // VIDEO_PREPROCESS_CONCURRENCY, which is the per-job TASK fan-out: one value
@@ -66,38 +37,17 @@ const JOB_TIMEOUT_MS = Math.max(
   Number.parseInt(process.env.VIDEO_JOB_TIMEOUT_MS || "300000", 10) || 300000,
 );
 
-function withTimeout(promise, ms, originalKey) {
-  let timer;
-  const timeout = new Promise((_, reject) => {
-    timer = setTimeout(
-      () => reject(new Error(`Video job for ${originalKey} timed out after ${ms}ms`)),
-      ms,
-    );
-  });
-  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
-}
-
 const worker = new Worker(
   QUEUE_NAME,
   async (job) => {
-    const { originalKey, relativePath, story, attribution } = job.data;
-    logger.info({ originalKey, story }, "Processing video job");
     const end = jobDuration.startTimer();
     try {
-      await withTimeout(
-        // `attribution` is absent for jobs enqueued by the delivery route and the
-        // backfill script, which have no ticket; those must still run.
-        generatePolishedVariants(
-          originalKey,
-          relativePath,
-          { story, attribution },
-          logger,
-        ),
-        JOB_TIMEOUT_MS,
-        originalKey,
-      );
+      await runVideoJob(job, {
+        logger,
+        generate: generatePolishedVariants,
+        timeoutMs: JOB_TIMEOUT_MS,
+      });
       jobsProcessed.inc();
-      logger.info({ originalKey }, "Video job complete");
     } catch (err) {
       jobsFailed.inc();
       throw err;
@@ -108,19 +58,15 @@ const worker = new Worker(
   { connection: createQueueConnection(), concurrency },
 );
 
-worker.on("failed", (job, err) => {
-  logger.error(
-    {
-      originalKey: job?.data?.originalKey,
-      attempts: job?.attemptsMade,
-      error: err?.message,
-    },
-    "Video job failed",
-  );
+worker.on("failed", (job, err) => logJobFailure(logger, job, err));
+
+// The worker stopped in the middle of this job (a crash or a kill).
+worker.on("stalled", (jobId) => {
+  logger.warn({ job_id: jobId, error_code: "video_job_stalled" }, "Video job stalled");
 });
 
 worker.on("error", (err) => {
-  logger.error({ error: err?.message }, "Worker error");
+  logger.error(describeError(err), "Worker error");
 });
 
 // ── Metrics endpoint ─────────────────────────────────────────────────────────
@@ -146,7 +92,7 @@ const metricsServer = http.createServer(async (req, res) => {
   res.end("Not Found");
 });
 metricsServer.on("error", (err) => {
-  logger.error({ error: err?.message, port: METRICS_PORT }, "Metrics server error");
+  logger.error({ port: METRICS_PORT, ...describeError(err) }, "Metrics server error");
 });
 metricsServer.listen(METRICS_PORT, () => {
   logger.info({ port: METRICS_PORT }, "Worker metrics endpoint listening");

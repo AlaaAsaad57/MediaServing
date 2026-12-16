@@ -12,6 +12,7 @@ const { generateDerivedKey } = require("../utils/hashGenerator");
 const { getObjectBuffer, putObject } = require("../storage/s3Client");
 const { processImage } = require("../processors/imageProcessor");
 const { saveToCache } = require("./cacheService");
+const { describeError } = require("../utils/logging");
 
 // One entry per URL segment, because the delivery route parses them one by one.
 // Do not join them for parseParams: it reads "w_24/f_webp/q_25" as just { w: 24 }.
@@ -76,7 +77,7 @@ async function warmTinyPreview({ key, buffer, size = buffer?.length, metadata, l
     await saveTinyPreview(key, source, metadata);
   } catch (err) {
     log?.error(
-      { s3_key: key, error: err.message },
+      { s3_key: key, ...describeError(err) },
       "Tiny preview generation failed",
     );
   }

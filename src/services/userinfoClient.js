@@ -57,7 +57,8 @@ function isKnownUserType(value) {
  *
  *   { status: "ok", data }        the envelope's `data` object
  *   { status: "unauthenticated" } gateway said 401 — token missing/expired/revoked
- *   { status: "unavailable" }     gateway failed, timed out, or answered garbage
+ *   { status: "unavailable" }     gateway failed, timed out, or answered garbage;
+ *                                 `reason` and `cause` say which, for the log only
  */
 async function attempt(token) {
   const url = `${baseUrl()}/api/v1/userinfo`;
@@ -68,24 +69,27 @@ async function attempt(token) {
       headers: { Authorization: `Bearer ${token}` },
       signal: AbortSignal.timeout(attemptTimeoutMs()),
     });
-  } catch {
+  } catch (cause) {
     // Timeout, DNS, connection refused — all "my dependency is down".
-    return { status: "unavailable" };
+    const reason = cause?.name === "TimeoutError" ? "timeout" : "unreachable";
+    return { status: "unavailable", reason, cause };
   }
 
   if (response.status === 401) return { status: "unauthenticated" };
-  if (!response.ok) return { status: "unavailable" };
+  if (!response.ok) return { status: "unavailable", reason: `http_${response.status}` };
 
   let body;
   try {
     body = await response.json();
   } catch {
-    return { status: "unavailable" };
+    return { status: "unavailable", reason: "invalid_json" };
   }
 
   // Everything we need is under `data`; the outer envelope is house style.
   const data = body?.data;
-  if (!data || typeof data !== "object") return { status: "unavailable" };
+  if (!data || typeof data !== "object") {
+    return { status: "unavailable", reason: "no_data" };
+  }
 
   return { status: "ok", data };
 }
@@ -104,7 +108,7 @@ async function fetchUserinfo(token, { allowRetry = true } = {}) {
   if (!baseUrl()) {
     // Unconfigured gateway is a deployment fault, not a caller fault, and it
     // must never resolve to "allow".
-    return { status: "unavailable" };
+    return { status: "unavailable", reason: "not_configured" };
   }
 
   const first = await attempt(token);

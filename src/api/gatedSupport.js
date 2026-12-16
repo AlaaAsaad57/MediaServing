@@ -16,7 +16,12 @@ const { once } = require("events");
 const { randomUUID } = require("crypto");
 
 const { uploadStream } = require("../storage/s3Client");
-const { peek, redeem } = require("../services/ticketService");
+const {
+  peek,
+  redeem,
+  StoreUnavailableError,
+} = require("../services/ticketService");
+const { describeError, setErrorCode, timeStep } = require("../utils/logging");
 
 const TICKET_HEADER = "x-upload-ticket";
 
@@ -110,13 +115,41 @@ function forbidden(reply) {
 }
 
 /**
+ * Answer 503 when the permission store (Redis) is away, and log the cause. Any
+ * other error goes on to the global error handler.
+ */
+function storeUnavailable(request, reply, err) {
+  if (!(err instanceof StoreUnavailableError)) throw err;
+  setErrorCode(request, "ticket_store_unavailable");
+  request.log.error(
+    { component: "TicketStore", ...describeError(err) },
+    "Ticket store unavailable",
+  );
+  return reply.code(503).send({ error: "Service unavailable" });
+}
+
+/**
  * Take the ticket and consume it. Returns null when the caller gets a 403.
  * Throws StoreUnavailableError when the permission store is away (503).
+ *
+ * The log learns who is uploading here, before the body arrives, so an upload
+ * that fails or is cut halfway still has a name on it.
  */
-async function consumeTicket(request) {
+async function consumeTicket(request, component) {
   const token = request.headers[TICKET_HEADER];
-  if (!token || Array.isArray(token)) return null;
-  return redeem(token);
+  const record = !token || Array.isArray(token) ? null : await redeem(token);
+  if (!record) {
+    // Log only. The reply stays the same uniform 403.
+    setErrorCode(request, token ? "ticket_invalid" : "ticket_missing");
+    return null;
+  }
+  request._logExtra = {
+    component,
+    user_type: record.user_type,
+    user_id: record.user_id,
+    ticket_jti: record.jti,
+  };
+  return record;
 }
 
 // S3 user metadata. Account type and account id are BOTH required — the
@@ -165,14 +198,20 @@ function createCap(limit) {
  * Both sinks are piped, so the source pauses for whichever is slower and memory
  * stays flat regardless of how the two race. Errors are forwarded by hand
  * because `pipe` does not carry them.
+ *
+ * Two times go on the request's log line. `receive_ms` is how long the client
+ * took to send the file; `store_ms` is the time until the file was stored. When
+ * both are high the client's connection is slow; when only `store_ms` is high,
+ * the storage is.
  */
-async function storeStream({ source, key, contentType, metadata, limit, tempPath }) {
+async function storeStream({ request, source, key, contentType, metadata, limit, tempPath }) {
   const cap = createCap(limit);
   const s3Sink = new PassThrough();
 
   source.on("error", (err) => cap.stream.destroy(err));
   cap.stream.on("error", (err) => s3Sink.destroy(err));
 
+  timeStep(request, "receive_ms", () => once(source, "end")).catch(() => {});
   source.pipe(cap.stream);
   cap.stream.pipe(s3Sink);
 
@@ -184,10 +223,9 @@ async function storeStream({ source, key, contentType, metadata, limit, tempPath
     tempDone = once(tempSink, "close");
   }
 
-  await Promise.all([
-    uploadStream(key, s3Sink, contentType, metadata),
-    tempDone,
-  ]);
+  await timeStep(request, "store_ms", () =>
+    Promise.all([uploadStream(key, s3Sink, contentType, metadata), tempDone]),
+  );
 
   return cap.state.bytes;
 }
@@ -215,6 +253,7 @@ module.exports = {
   gatedKeyGenerator,
   gatedUploadRateLimit,
   forbidden,
+  storeUnavailable,
   consumeTicket,
   attributionMetadata,
   normaliseContact,

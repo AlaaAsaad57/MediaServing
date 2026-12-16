@@ -5,6 +5,7 @@ const rateLimit = require("@fastify/rate-limit");
 const sharp = require("sharp");
 const { authHook } = require("./middleware/auth");
 const { registerMetrics } = require("./middleware/metrics");
+const { registerRequestLogging } = require("./middleware/requestLogging");
 const labUploadRoutes = require("./api/labUpload");
 const uploadRoutes = require("./api/upload");
 const transformRoutes = require("./api/transform");
@@ -16,6 +17,8 @@ const { isReachable } = require("./services/ticketService");
 const { randomUUID } = require("crypto");
 const { createRedisClient, initRedis } = require("./services/lockService");
 const { ValidationError } = require("./utils/paramParser");
+const { describeError, setErrorCode } = require("./utils/logging");
+const { isAbort } = require("./utils/uploadAborted");
 
 // Tune libvips internal cache so Sharp reuses decoded frames across requests.
 // memory: MB of decoded pixel data to keep; items: max number of cached ops.
@@ -189,55 +192,8 @@ function buildApp(opts = {}) {
   app.register(multipart, { limits: { fileSize: maxFileSize } });
 
   // ── Request lifecycle logging ────────────────────────────────────────────
-  // Covers every route including /health so all traffic appears in Loki.
-
-  // Echo the correlation ID so callers can trace their requests end-to-end.
-  app.addHook("onRequest", (request, reply, done) => {
-    request._startTime = Date.now();
-    reply.header("X-Request-ID", request.id);
-    // Health check polling (Docker probe every 30s) is logged at debug to avoid
-    // flooding Loki with noise that carries zero diagnostic value in production.
-    const isHealthCheck = request.url === "/health";
-    const incomingLevel = isHealthCheck ? "debug" : "info";
-    request.log[incomingLevel](
-      {
-        component: "HttpServer",
-        http_method: request.method,
-        url: request.url,
-        path: request.url?.split("?")[0],
-        ip: request.ip,
-        user_agent: request.headers["user-agent"],
-      },
-      "incoming request",
-    );
-    done();
-  });
-
-  // Log every completed response — level escalates with status code.
-  // Route handlers may attach extra structured fields via request._logExtra = {…}
-  // (e.g. transformed, cache_status, resource_type) which are merged in here,
-  // keeping exactly one log line per request.
-  app.addHook("onResponse", (request, reply, done) => {
-    const duration_ms = Date.now() - (request._startTime ?? Date.now());
-    const status_code = reply.statusCode;
-    const level =
-      status_code >= 500 ? "error" : status_code >= 400 ? "warn" : "info";
-    request.log[level](
-      {
-        component: "HttpServer",
-        http_method: request.method,
-        url: request.url,
-        path: request.url?.split("?")[0],
-        ip: request.ip,
-        status_code,
-        duration_ms,
-        // Spread any route-specific fields (transform, upload, etc.)
-        ...request._logExtra,
-      },
-      "request completed",
-    );
-    done();
-  });
+  // Every route except good /health and /metrics answers; see the module.
+  registerRequestLogging(app);
 
   // Prometheus metrics: timing hooks + GET /metrics endpoint.
   // Registered before the auth hook; /metrics is allowlisted in authHook so the
@@ -277,7 +233,12 @@ function buildApp(opts = {}) {
 
   // Global error handler
   app.setErrorHandler((error, request, reply) => {
+    // The caller left during an upload. "request aborted" is already in the log.
+    if (isAbort(error, request)) {
+      return reply.code(499).send({ error: "Upload aborted" });
+    }
     if (error instanceof ValidationError) {
+      setErrorCode(request, "invalid_request");
       return reply.code(400).send({ error: error.message });
     }
 
@@ -290,6 +251,8 @@ function buildApp(opts = {}) {
     if (error.statusCode === 429) {
       return reply.code(429).send(error);
     }
+    // `$metadata` is on every error that comes from the storage client.
+    if (error.$metadata) setErrorCode(request, "storage_error");
     request.log.error(
       {
         service: "media-serving",
@@ -299,8 +262,7 @@ function buildApp(opts = {}) {
         url: request.url,
         http_method: request.method,
         status_code: 500,
-        exception: error.constructor?.name || "Error",
-        error_message: error.message,
+        ...describeError(error),
       },
       "Unhandled request error",
     );

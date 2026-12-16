@@ -1,4 +1,7 @@
 const IORedis = require("ioredis");
+const { createJsonLogger, describeError } = require("../utils/logging");
+
+const queueLogger = createJsonLogger({ component: "VideoQueue" });
 
 const QUEUE_NAME = "video-processing";
 
@@ -39,9 +42,10 @@ function getVideoQueue() {
     const { Queue } = require("bullmq");
     queue = new Queue(QUEUE_NAME, { connection: createQueueConnection() });
     queue.on("error", (err) => {
-      console.warn(JSON.stringify({ level: "warn", component: "videoQueue", msg: "queue error", error: err?.message }));
+      queueLogger.warn(describeError(err), "Queue connection error");
     });
-  } catch {
+  } catch (err) {
+    queueLogger.error(describeError(err), "Could not create the video queue");
     queue = null;
   }
   return queue;
@@ -64,8 +68,8 @@ function getVideoQueue() {
 async function enqueueVideoJob({ originalKey, relativePath, story, attribution }, logger) {
   const q = getVideoQueue();
   if (!q) {
-    (logger || console).warn(
-      { originalKey },
+    (logger || queueLogger).warn(
+      { s3_key: originalKey },
       "Video queue unavailable; skipping enqueue (variant will warm on backfill/first view)",
     );
     return;
@@ -81,6 +85,8 @@ async function enqueueVideoJob({ originalKey, relativePath, story, attribution }
           relativePath,
           story: story === true,
           attribution: attribution || null,
+          // Links the worker's lines to the request that queued the job.
+          request_id: logger?.bindings?.().request_id,
         },
         buildJobOptions(originalKey),
       ),
@@ -92,8 +98,8 @@ async function enqueueVideoJob({ originalKey, relativePath, story, attribution }
       ),
     ]);
   } catch (err) {
-    (logger || console).error(
-      { originalKey, error: err.message },
+    (logger || queueLogger).error(
+      { s3_key: originalKey, error_code: "enqueue_failed", ...describeError(err) },
       "Failed to enqueue video job",
     );
   }

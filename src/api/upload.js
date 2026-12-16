@@ -25,6 +25,7 @@ const { isWebPlayable } = require("../utils/mediaProbe");
 const { checkCache, saveToCache } = require("../services/cacheService");
 const { enqueueVideoJob } = require("../services/videoQueue");
 const { warmTinyPreview } = require("../services/tinyPreview");
+const { describeError, setErrorCode } = require("../utils/logging");
 
 const IMAGE_MAX_MB = Number.parseInt(process.env.IMAGE_MAX_FILE_SIZE_MB || "10", 10) || 10;
 const VIDEO_MAX_MB = Number.parseInt(process.env.VIDEO_MAX_FILE_SIZE_MB || "10", 10) || 10;
@@ -218,12 +219,14 @@ async function uploadRoutes(fastify) {
       }
 
       if (!filePart) {
+        setErrorCode(request, "file_missing");
         return reply.code(400).send({ error: "File is required" });
       }
 
       const { buffer, filename: dataFilename, mimetype: dataMimetype } = filePart;
 
       if (buffer.length === 0) {
+        setErrorCode(request, "file_empty");
         return reply.code(400).send({ error: "Uploaded file is empty" });
       }
 
@@ -239,6 +242,7 @@ async function uploadRoutes(fastify) {
       if (storyMode) {
         const validation = await validateStoryVideoConstraints(buffer);
         if (!validation.ok) {
+          setErrorCode(request, "story_too_large");
           return reply.code(400).send({ error: validation.error });
         }
         storyVideoDurationSeconds = validation.durationSeconds;
@@ -259,9 +263,12 @@ async function uploadRoutes(fastify) {
         try {
           info = await probeMedia(buffer);
         } catch (err) {
+          setErrorCode(request, "video_unreadable");
+          request.log.warn({ s3_key: item.key, ...describeError(err) }, "Unreadable video file");
           return reply.code(400).send({ error: "Unreadable video file" });
         }
         if (info.durationSeconds > MAX_VIDEO_DURATION_SECONDS) {
+          setErrorCode(request, "video_too_long");
           return reply.code(400).send({
             error: `Video duration must be ${MAX_VIDEO_DURATION_SECONDS}s or less`,
           });
@@ -283,7 +290,7 @@ async function uploadRoutes(fastify) {
             posterBuffer = poster.buffer;
           }
         } catch (err) {
-          request.log.error({ s3_key: item.key, error: err.message }, "Poster generation failed");
+          request.log.error({ s3_key: item.key, ...describeError(err) }, "Poster generation failed");
         }
         // The tiny poster is a resize of the poster. A failure is only logged.
         await warmTinyPoster({ key: item.key, posterBuffer, log: request.log });
@@ -294,7 +301,7 @@ async function uploadRoutes(fastify) {
             const instant = await createInstantVariant(buffer);
             await saveToCache(instantCacheKey(item.key), instant.buffer, instant.contentType);
           } catch (err) {
-            request.log.error({ s3_key: item.key, error: err.message }, "Instant variant generation failed");
+            request.log.error({ s3_key: item.key, ...describeError(err) }, "Instant variant generation failed");
           }
         }
 
@@ -303,7 +310,7 @@ async function uploadRoutes(fastify) {
           { originalKey: item.key, relativePath: item.key.replace(/^originals\//, ""), story: storyMode },
           request.log,
         ).catch((err) =>
-          request.log.error({ s3_key: item.key, error: err.message }, "enqueue failed"),
+          request.log.error({ s3_key: item.key, ...describeError(err) }, "enqueue failed"),
         );
       }
 
@@ -350,6 +357,7 @@ async function uploadRoutes(fastify) {
           const buffer = await part.toBuffer();
 
           if (buffer.length === 0) {
+            setErrorCode(request, "file_empty");
             return reply
               .code(400)
               .send({ error: "One or more uploaded files are empty" });
@@ -382,6 +390,7 @@ async function uploadRoutes(fastify) {
         if (storyMode) {
           const validation = await validateStoryVideoConstraints(buffer);
           if (!validation.ok) {
+            setErrorCode(request, "story_too_large");
             return reply.code(400).send({ error: validation.error });
           }
           storyVideoDurationSeconds = validation.durationSeconds;
@@ -399,10 +408,13 @@ async function uploadRoutes(fastify) {
           let info;
           try {
             info = await probeMedia(buffer);
-          } catch {
+          } catch (err) {
+            setErrorCode(request, "video_unreadable");
+            request.log.warn({ s3_key: item.key, ...describeError(err) }, "Unreadable video file");
             return reply.code(400).send({ error: "Unreadable video file" });
           }
           if (info.durationSeconds > MAX_VIDEO_DURATION_SECONDS) {
+            setErrorCode(request, "video_too_long");
             return reply.code(400).send({
               error: `Video duration must be ${MAX_VIDEO_DURATION_SECONDS}s or less`,
             });
@@ -416,6 +428,7 @@ async function uploadRoutes(fastify) {
       }
 
       if (items.length === 0) {
+        setErrorCode(request, "file_missing");
         return reply.code(400).send({ error: "At least one file is required" });
       }
 
@@ -442,7 +455,7 @@ async function uploadRoutes(fastify) {
             posterBuffer = poster.buffer;
           }
         } catch (err) {
-          request.log.error({ s3_key: item.key, error: err.message }, "Poster generation failed");
+          request.log.error({ s3_key: item.key, ...describeError(err) }, "Poster generation failed");
         }
         await warmTinyPoster({ key: item.key, posterBuffer, log: request.log });
 
@@ -451,7 +464,7 @@ async function uploadRoutes(fastify) {
             const instant = await createInstantVariant(buffer);
             await saveToCache(instantCacheKey(item.key), instant.buffer, instant.contentType);
           } catch (err) {
-            request.log.error({ s3_key: item.key, error: err.message }, "Instant variant generation failed");
+            request.log.error({ s3_key: item.key, ...describeError(err) }, "Instant variant generation failed");
           }
         }
 
@@ -460,7 +473,7 @@ async function uploadRoutes(fastify) {
           { originalKey: item.key, relativePath: item.key.replace(/^originals\//, ""), story: storyMode },
           request.log,
         ).catch((err) =>
-          request.log.error({ s3_key: item.key, error: err.message }, "enqueue failed"),
+          request.log.error({ s3_key: item.key, ...describeError(err) }, "enqueue failed"),
         );
       }
 
