@@ -1,14 +1,13 @@
-name: Deploy Production
+name: Deploy Production (old server)
 
-# Push to main -> build the runner image in CI, push it to GHCR, then SSH to the
+# Build the runner image in CI, push it to GHCR, then SSH to the
 # server and restart the stack from the new image. The server no longer builds:
 # it only pulls. That keeps `pnpm install` + the sharp/musl compile off the box
 # that is simultaneously running ffmpeg encodes.
 
+# By hand only since 2026-12-16: the old server (13.233.124.226) is stopped. A push
+# to main now deploys to the live server through deploy-server.yml.
 on:
-  push:
-    branches:
-      - main
   workflow_dispatch:
 
 # Two pushes in quick succession must not race each other onto the server.

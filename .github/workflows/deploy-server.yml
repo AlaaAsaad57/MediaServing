@@ -1,0 +1,93 @@
+name: Deploy server
+
+# Push to main -> test, build the image, push it to GHCR, then start it on the
+# live server (212.68.36.107). The server pulls and never builds. If the new
+# image is not healthy, the server starts the previous one again.
+# Server side: deploy/server-deploy-mediaserving.sh.
+#
+# Add [skip ci] to a commit message to push without a deploy.
+#
+# Rollback: open an older run of this workflow and choose "Re-run all jobs".
+#
+# Secrets (the repo is public, so run logs are public - never print them):
+#   DEPLOY_HOST         the server address
+#   DEPLOY_KNOWN_HOSTS  the server's SSH host key
+#   DEPLOY_SSH_KEY      key that can only run the server deploy script
+# .env.server stays on the server. This workflow never reads or changes it.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+# One deploy at a time. A newer push waits for the running deploy, then runs.
+concurrency:
+  group: deploy-server
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  IMAGE: ghcr.io/alaaasaad57/mediaserving
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      # Same major version as the Dockerfile.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install -g pnpm@9
+      - run: pnpm install --frozen-lockfile
+      - run: npm test
+
+  build:
+    needs: test
+    # `main` only, also for a manual run: the server checkout follows main.
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@v7
+        with:
+          context: .
+          target: runner
+          # The Dockerfile installs @img/sharp-linux-x64-musl.
+          platforms: linux/amd64
+          push: true
+          tags: |
+            ${{ env.IMAGE }}:latest
+            ${{ env.IMAGE }}:${{ github.sha }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Pull and start the image on the server
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          install -m 700 -d ~/.ssh
+          (umask 077; printf '%s\n' "$DEPLOY_SSH_KEY" > ~/.ssh/deploy)
+          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          ssh -i ~/.ssh/deploy -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
+            -o ServerAliveInterval=30 "frontenddev@$DEPLOY_HOST" "$GITHUB_SHA"
