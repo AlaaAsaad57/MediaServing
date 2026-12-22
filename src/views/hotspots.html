@@ -1,0 +1,2488 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>محرر لمس المنتجات والمكبّرة — MediaServing MVP</title>
+  <style>
+    :root {
+      --bg: #0b1020;
+      --surface: #121a30;
+      --surface-2: #192340;
+      --border: #263459;
+      --text: #eef2ff;
+      --muted: #94a3b8;
+      --primary: #38bdf8;
+      --primary-strong: #0ea5e9;
+      --success: #22c55e;
+      --warning: #f59e0b;
+      --danger: #ef4444;
+      --radius: 14px;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      font-family: "Segoe UI", Tahoma, Arial, system-ui, -apple-system, sans-serif;
+      background: radial-gradient(circle at top right, #162244 0%, var(--bg) 55%);
+      color: var(--text);
+      min-height: 100vh;
+      line-height: 1.5;
+    }
+
+    button, input, select, textarea {
+      font-family: inherit;
+      color: inherit;
+    }
+
+    /* Header */
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 40;
+      background: rgba(11, 16, 32, 0.88);
+      backdrop-filter: blur(12px);
+      border-bottom: 1px solid var(--border);
+      padding: 12px 20px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .brand-icon {
+      width: 38px;
+      height: 38px;
+      border-radius: 10px;
+      background: linear-gradient(135deg, #38bdf8, #6366f1);
+      display: grid;
+      place-items: center;
+      font-size: 20px;
+      box-shadow: 0 6px 20px rgba(56, 189, 248, 0.25);
+    }
+
+    .brand h1 {
+      margin: 0;
+      font-size: 17px;
+      font-weight: 700;
+    }
+
+    .brand small {
+      display: block;
+      color: var(--muted);
+      font-size: 12px;
+    }
+
+    .topbar-right {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 5px 11px;
+      border-radius: 999px;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      font-size: 12px;
+      color: var(--muted);
+    }
+
+    .pill strong { color: var(--text); }
+    .pill.success { border-color: rgba(34, 197, 94, 0.45); color: #86efac; background: rgba(34, 197, 94, 0.12); }
+    .pill.warning { border-color: rgba(245, 158, 11, 0.45); color: #fcd34d; background: rgba(245, 158, 11, 0.12); }
+
+    /* Buttons */
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      padding: 8px 14px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      color: var(--text);
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: 0.15s ease;
+    }
+
+    .btn:hover:not(:disabled) {
+      border-color: var(--primary);
+      background: #203057;
+    }
+
+    .btn:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+
+    .btn-primary {
+      background: linear-gradient(135deg, var(--primary-strong), #2563eb);
+      border-color: transparent;
+      color: #fff;
+    }
+
+    .btn-primary:hover:not(:disabled) {
+      filter: brightness(1.1);
+      background: linear-gradient(135deg, var(--primary-strong), #2563eb);
+    }
+
+    .btn-success {
+      background: linear-gradient(135deg, #16a34a, #15803d);
+      border-color: transparent;
+      color: #fff;
+    }
+
+    .btn-danger {
+      background: rgba(239, 68, 68, 0.14);
+      border-color: rgba(239, 68, 68, 0.4);
+      color: #fca5a5;
+    }
+
+    .btn-danger:hover:not(:disabled) {
+      background: rgba(239, 68, 68, 0.25);
+      border-color: var(--danger);
+    }
+
+    .btn.active {
+      background: rgba(56, 189, 248, 0.18);
+      border-color: var(--primary);
+      color: #7dd3fc;
+    }
+
+    .btn-sm {
+      padding: 6px 10px;
+      font-size: 12px;
+      border-radius: 8px;
+    }
+
+    /* Container */
+    .container {
+      max-width: 1380px;
+      margin: 0 auto;
+      padding: 20px;
+    }
+
+    .hidden { display: none !important; }
+
+    /* Filters bar */
+    .filters-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 14px;
+      display: grid;
+      grid-template-columns: 1.6fr 1fr 1fr auto auto;
+      gap: 10px;
+      align-items: center;
+      margin-bottom: 18px;
+    }
+
+    @media (max-width: 900px) {
+      .filters-card {
+        grid-template-columns: 1fr 1fr;
+      }
+      .filters-card .search-wrap {
+        grid-column: 1 / -1;
+      }
+    }
+
+    .input, .select, .textarea {
+      width: 100%;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 9px 12px;
+      font-size: 13px;
+      color: var(--text);
+      outline: none;
+      transition: border-color 0.15s;
+    }
+
+    .input:focus, .select:focus, .textarea:focus {
+      border-color: var(--primary);
+    }
+
+    .textarea {
+      min-height: 76px;
+      resize: vertical;
+    }
+
+    /* Gallery Grid */
+    .gallery-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+      gap: 16px;
+    }
+
+    .image-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      transition: transform 0.15s, border-color 0.15s;
+    }
+
+    .image-card:hover {
+      transform: translateY(-2px);
+      border-color: rgba(56, 189, 248, 0.55);
+    }
+
+    .thumb-wrap {
+      position: relative;
+      aspect-ratio: 4 / 3;
+      background: #080d1a;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+      cursor: pointer;
+    }
+
+    .thumb-wrap img {
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+      display: block;
+    }
+
+    .thumb-badge {
+      position: absolute;
+      top: 8px;
+      right: 8px;
+      padding: 3px 8px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 700;
+      backdrop-filter: blur(8px);
+    }
+
+    .thumb-badge.has-json {
+      background: rgba(22, 163, 74, 0.88);
+      color: #fff;
+    }
+
+    .thumb-badge.no-json {
+      background: rgba(15, 23, 42, 0.78);
+      color: var(--muted);
+      border: 1px solid rgba(148, 163, 184, 0.25);
+    }
+
+    .card-body {
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      flex: 1;
+    }
+
+    .card-name {
+      font-size: 13px;
+      font-weight: 700;
+      word-break: break-all;
+      direction: ltr;
+      text-align: right;
+    }
+
+    .card-meta {
+      font-size: 11px;
+      color: var(--muted);
+      display: flex;
+      justify-content: space-between;
+      gap: 6px;
+      direction: ltr;
+    }
+
+    .card-actions {
+      margin-top: auto;
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+      padding-top: 6px;
+    }
+
+    /* Pagination */
+    .pagination {
+      margin-top: 22px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+    }
+
+    /* Empty / Loading */
+    .state-box {
+      background: var(--surface);
+      border: 1px dashed var(--border);
+      border-radius: var(--radius);
+      padding: 44px 20px;
+      text-align: center;
+      color: var(--muted);
+    }
+
+    /* Workspace Header */
+    .workspace-bar {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 12px 16px;
+      margin-bottom: 16px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .workspace-title {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .path-code {
+      font-family: Consolas, monospace;
+      font-size: 12px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      padding: 4px 10px;
+      border-radius: 8px;
+      color: #7dd3fc;
+      direction: ltr;
+    }
+
+    .mode-tabs {
+      display: inline-flex;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 3px;
+      gap: 4px;
+    }
+
+    .mode-tab {
+      border: none;
+      background: transparent;
+      color: var(--muted);
+      padding: 7px 13px;
+      border-radius: 8px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .mode-tab.active {
+      background: var(--surface-2);
+      color: var(--text);
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25);
+    }
+
+    /* Editor Layout */
+    .editor-layout {
+      display: grid;
+      grid-template-columns: minmax(0, 1.5fr) minmax(320px, 0.9fr);
+      gap: 18px;
+      align-items: start;
+    }
+
+    @media (max-width: 980px) {
+      .editor-layout {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    .panel {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 14px;
+    }
+
+    .toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 12px;
+      padding-bottom: 12px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .tool-group {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      align-items: center;
+    }
+
+    /* Image Stage */
+    .stage-outer {
+      background: #070b16;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      min-height: 360px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+      padding: 10px;
+      position: relative;
+    }
+
+    .stage-inner {
+      position: relative;
+      display: inline-block;
+      max-width: 100%;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    .stage-inner img {
+      display: block;
+      max-width: 100%;
+      max-height: 70vh;
+      width: auto;
+      height: auto;
+      border-radius: 6px;
+      pointer-events: none;
+    }
+
+    .overlay-svg {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      overflow: visible;
+    }
+
+    .stage-hint {
+      margin-top: 10px;
+      font-size: 12px;
+      color: var(--muted);
+      display: flex;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    /* Sidebar Form */
+    .region-list {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      max-height: 220px;
+      overflow-y: auto;
+      margin-bottom: 14px;
+    }
+
+    .region-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 8px 10px;
+      border-radius: 10px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      cursor: pointer;
+      transition: 0.12s;
+    }
+
+    .region-item.active {
+      border-color: var(--primary);
+      background: rgba(56, 189, 248, 0.12);
+    }
+
+    .region-item-info {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 0;
+    }
+
+    .color-dot {
+      width: 12px;
+      height: 12px;
+      border-radius: 999px;
+      flex-shrink: 0;
+    }
+
+    .region-item-title {
+      font-size: 13px;
+      font-weight: 600;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .region-item-sub {
+      font-size: 11px;
+      color: var(--muted);
+    }
+
+    .field {
+      margin-bottom: 11px;
+    }
+
+    .field label {
+      display: flex;
+      justify-content: space-between;
+      font-size: 12px;
+      color: var(--muted);
+      margin-bottom: 5px;
+      font-weight: 600;
+    }
+
+    .swatches {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .swatch {
+      width: 24px;
+      height: 24px;
+      border-radius: 999px;
+      border: 2px solid transparent;
+      cursor: pointer;
+    }
+
+    .swatch.active {
+      border-color: #fff;
+      transform: scale(1.12);
+    }
+
+    /* Preview / Touch Magnifier */
+    .preview-layout {
+      display: grid;
+      grid-template-columns: minmax(0, 1.45fr) minmax(300px, 0.95fr);
+      gap: 18px;
+      align-items: start;
+    }
+
+    @media (max-width: 980px) {
+      .preview-layout {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    .preview-stage-inner {
+      position: relative;
+      display: inline-block;
+      max-width: 100%;
+      cursor: crosshair;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    .preview-stage-inner.touch-locked {
+      touch-action: none;
+    }
+
+    .preview-stage-inner img {
+      display: block;
+      max-width: 100%;
+      max-height: 70vh;
+      width: auto;
+      height: auto;
+      border-radius: 8px;
+      pointer-events: none;
+    }
+
+    /* Subtle pulsing hint dots */
+    .hint-dot {
+      position: absolute;
+      width: 14px;
+      height: 14px;
+      margin-left: -7px;
+      margin-top: -7px;
+      border-radius: 999px;
+      border: 2px solid #fff;
+      box-shadow: 0 0 0 3px rgba(0, 0, 0, 0.35);
+      pointer-events: none;
+      transition: opacity 0.2s, transform 0.2s;
+    }
+
+    .hint-dot::after {
+      content: "";
+      position: absolute;
+      inset: -6px;
+      border-radius: 999px;
+      border: 2px solid currentColor;
+      opacity: 0.7;
+      animation: pulseRing 1.8s infinite;
+    }
+
+    @keyframes pulseRing {
+      0% { transform: scale(0.7); opacity: 0.8; }
+      100% { transform: scale(1.8); opacity: 0; }
+    }
+
+    .preview-stage-inner.inspecting .hint-dot {
+      opacity: 0.25;
+    }
+
+    /* Crosshair at exact finger/pointer position */
+    .touch-crosshair {
+      position: absolute;
+      width: 18px;
+      height: 18px;
+      margin-left: -9px;
+      margin-top: -9px;
+      border-radius: 999px;
+      border: 2px solid #fff;
+      box-shadow: 0 0 0 2px rgba(14, 165, 233, 0.8);
+      pointer-events: none;
+      display: none;
+      z-index: 15;
+    }
+
+    /* Magnifying Loupe */
+    .loupe {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 180px;
+      height: 180px;
+      border-radius: 999px;
+      border: 3px solid rgba(255, 255, 255, 0.92);
+      box-shadow:
+        0 18px 40px rgba(0, 0, 0, 0.65),
+        inset 0 0 18px rgba(0, 0, 0, 0.35),
+        0 0 0 2px rgba(56, 189, 248, 0.5);
+      background-repeat: no-repeat;
+      background-color: #070b16;
+      pointer-events: none;
+      display: none;
+      z-index: 20;
+      will-change: transform;
+    }
+
+    .loupe::before, .loupe::after {
+      content: "";
+      position: absolute;
+      background: rgba(255, 255, 255, 0.55);
+      left: 50%;
+      top: 50%;
+      transform: translate(-50%, -50%);
+    }
+
+    .loupe::before { width: 16px; height: 1.5px; }
+    .loupe::after { width: 1.5px; height: 16px; }
+
+    .loupe-zoom-tag {
+      position: absolute;
+      bottom: 8px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: rgba(11, 16, 32, 0.82);
+      color: #7dd3fc;
+      font-size: 11px;
+      font-weight: 700;
+      padding: 2px 8px;
+      border-radius: 999px;
+      border: 1px solid rgba(125, 211, 252, 0.35);
+      direction: ltr;
+    }
+
+    /* Live Descriptor Card */
+    .live-card {
+      background: linear-gradient(160deg, rgba(25, 35, 64, 0.95), rgba(14, 21, 41, 0.95));
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 18px;
+      min-height: 180px;
+      transition: border-color 0.2s ease, box-shadow 0.2s ease;
+    }
+
+    .live-card.matched {
+      border-color: var(--primary);
+      box-shadow: 0 10px 30px rgba(56, 189, 248, 0.14);
+    }
+
+    .live-card-header {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 10px;
+    }
+
+    .live-card h3 {
+      margin: 0;
+      font-size: 18px;
+    }
+
+    .tag-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 12px;
+    }
+
+    .spec-tag {
+      padding: 4px 10px;
+      border-radius: 8px;
+      font-size: 12px;
+      font-weight: 600;
+      background: rgba(56, 189, 248, 0.14);
+      border: 1px solid rgba(56, 189, 248, 0.35);
+      color: #bae6fd;
+    }
+
+    .feel-tag {
+      padding: 4px 10px;
+      border-radius: 8px;
+      font-size: 12px;
+      font-weight: 600;
+      background: rgba(34, 197, 94, 0.14);
+      border: 1px solid rgba(34, 197, 94, 0.35);
+      color: #bbf7d0;
+    }
+
+    .chips-wrap {
+      margin-top: 14px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+
+    .region-chip {
+      padding: 5px 10px;
+      border-radius: 999px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      font-size: 12px;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .region-chip.active {
+      border-color: var(--primary);
+      background: rgba(56, 189, 248, 0.18);
+    }
+
+    /* JSON Viewer */
+    .json-pre {
+      background: #070b16;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 14px;
+      font-family: Consolas, monospace;
+      font-size: 12.5px;
+      color: #cbd5e1;
+      overflow-x: auto;
+      direction: ltr;
+      text-align: left;
+      max-height: 62vh;
+      margin: 0;
+    }
+
+    /* Toast */
+    .toast {
+      position: fixed;
+      bottom: 20px;
+      left: 20px;
+      z-index: 90;
+      padding: 11px 16px;
+      border-radius: 12px;
+      background: #0f172a;
+      border: 1px solid var(--primary);
+      color: #fff;
+      font-size: 13px;
+      font-weight: 600;
+      box-shadow: 0 12px 30px rgba(0, 0, 0, 0.5);
+      opacity: 0;
+      transform: translateY(12px);
+      pointer-events: none;
+      transition: 0.2s ease;
+    }
+
+    .toast.show {
+      opacity: 1;
+      transform: translateY(0);
+    }
+
+    .toast.error { border-color: var(--danger); color: #fecaca; }
+    .toast.success { border-color: var(--success); color: #bbf7d0; }
+
+    /* SAM smart segmentation bar */
+    .sam-bar {
+      background: rgba(56, 189, 248, 0.08);
+      border: 1px solid rgba(56, 189, 248, 0.35);
+      border-radius: 10px;
+      padding: 10px 12px;
+      margin-bottom: 12px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      font-size: 12.5px;
+    }
+
+    .sam-progress-wrap {
+      width: 140px;
+      height: 6px;
+      border-radius: 999px;
+      background: var(--bg);
+      overflow: hidden;
+      border: 1px solid var(--border);
+    }
+
+    .sam-progress-fill {
+      height: 100%;
+      width: 0%;
+      background: linear-gradient(90deg, var(--primary), #818cf8);
+      transition: width 0.2s ease;
+    }
+  </style>
+</head>
+<body>
+  <!-- Header -->
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-icon">🔍</div>
+      <div>
+        <h1>محرر لمس المنتجات والمكبّرة (MVP)</h1>
+        <small>تحديد نقاط ومناطق الخامات وحفظها كملف JSON بجانب كل صورة</small>
+      </div>
+    </div>
+    <div class="topbar-right">
+      <span class="pill" id="statsPill">جاري التحميل...</span>
+      <button class="btn btn-sm hidden" id="backToGalleryBtn">← العودة لمعرض الصور</button>
+    </div>
+  </header>
+
+  <main class="container">
+    <!-- ═══ VIEW 1: GALLERY ═══ -->
+    <section id="galleryView">
+      <div class="filters-card">
+        <div class="search-wrap">
+          <input
+            type="search"
+            id="searchInput"
+            class="input"
+            placeholder="ابحث باسم الصورة أو المسار (مثال: product أو shoe)..."
+          />
+        </div>
+        <select id="folderSelect" class="select">
+          <option value="">كل المجلدات</option>
+        </select>
+        <select id="statusSelect" class="select">
+          <option value="all">كل الصور</option>
+          <option value="annotated">لها JSON محفوظ</option>
+          <option value="unannotated">بدون JSON</option>
+        </select>
+        <select id="limitSelect" class="select">
+          <option value="12">12 / صفحة</option>
+          <option value="24" selected>24 / صفحة</option>
+          <option value="48">48 / صفحة</option>
+        </select>
+        <button class="btn" id="refreshBtn" title="إعادة قراءة الصور من S3">↻ تحديث</button>
+      </div>
+
+      <div id="galleryStatus" class="state-box hidden"></div>
+      <div id="galleryGrid" class="gallery-grid"></div>
+      <div id="paginationBar" class="pagination"></div>
+    </section>
+
+    <!-- ═══ VIEW 2: WORKSPACE (EDITOR + PREVIEW + JSON) ═══ -->
+    <section id="workspaceView" class="hidden">
+      <div class="workspace-bar">
+        <div class="workspace-title">
+          <strong id="wsImageName">-</strong>
+          <span class="path-code" id="wsJsonPath">-</span>
+          <span class="pill hidden" id="dirtyPill">تعديلات غير محفوظة</span>
+        </div>
+        <div class="mode-tabs">
+          <button class="mode-tab active" data-tab="editor">🎯 تحديد النقاط والواصفات</button>
+          <button class="mode-tab" data-tab="preview">🔍 تجربة المكبّرة (الويب)</button>
+          <button class="mode-tab" data-tab="json">📄 ملف JSON والروابط</button>
+        </div>
+      </div>
+
+      <!-- TAB 1: EDITOR -->
+      <div id="editorTab" class="editor-layout">
+        <div class="panel">
+          <div class="toolbar">
+            <div class="tool-group">
+              <button class="btn btn-sm active" data-tool="circle">⭕ نقطة / دائرة</button>
+              <button class="btn btn-sm" data-tool="polygon">⬟ مضلع / مساحة</button>
+              <button class="btn btn-sm" data-tool="sam">🪄 تحديد ذكي (SAM)</button>
+              <button class="btn btn-sm" data-tool="select">✋ تحديد / تحريك</button>
+            </div>
+            <div class="tool-group hidden" id="polygonControls">
+              <span class="pill" id="polyCountPill">0 نقاط</span>
+              <button class="btn btn-sm" id="polyUndoBtn">تراجع نقطة</button>
+              <button class="btn btn-sm btn-primary" id="polyFinishBtn">✓ إنهاء المضلع</button>
+              <button class="btn btn-sm btn-danger" id="polyCancelBtn">إلغاء</button>
+            </div>
+            <div class="tool-group">
+              <button class="btn btn-sm btn-success" id="saveBtn">💾 حفظ ملف JSON</button>
+            </div>
+          </div>
+
+          <div id="samBar" class="sam-bar hidden">
+            <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+              <span id="samStatusText">🪄 جاهز لتشغيل SlimSAM داخل المتصفح...</span>
+              <div id="samProgressWrap" class="sam-progress-wrap hidden">
+                <div id="samProgressFill" class="sam-progress-fill"></div>
+              </div>
+            </div>
+            <div id="samActionGroup" class="tool-group hidden">
+              <div id="samCandidateBtns" class="tool-group"></div>
+              <button class="btn btn-sm btn-primary" id="samAcceptBtn">✓ اعتماد كمنطقة</button>
+              <button class="btn btn-sm" id="samResetBtn">↺ مسح النقر</button>
+            </div>
+          </div>
+
+          <div class="stage-outer">
+            <div class="stage-inner" id="editorStage">
+              <img id="editorImg" alt="صورة المنتج" />
+              <svg id="editorSvg" class="overlay-svg"></svg>
+            </div>
+          </div>
+
+          <div class="stage-hint">
+            <span id="toolHelpText">انقر على أي مكان في الصورة لإضافة نقطة دائرية، أو اسحب النقاط الموجودة لتحريكها.</span>
+            <span id="cursorCoordText" dir="ltr">x: 0.00, y: 0.00</span>
+          </div>
+        </div>
+
+        <aside class="panel">
+          <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;">
+            <strong>النقاط والمناطق (<span id="regionCount">0</span>)</strong>
+            <button class="btn btn-sm btn-danger" id="clearAllBtn">مسح الكل</button>
+          </div>
+
+          <div id="regionList" class="region-list"></div>
+
+          <div id="noSelectionBox" class="state-box" style="padding:20px;font-size:13px;">
+            اختر نقطة من الصورة أو انقر على الصورة لإضافة نقطة جديدة وإدخال واصفاتها.
+          </div>
+
+          <div id="regionForm" class="hidden">
+            <div class="field">
+              <label>عنوان الجزء (مثال: الياقة، النعل، الخامة)</label>
+              <input type="text" id="fieldTitle" class="input" placeholder="مثال: الخامة الخارجية" />
+            </div>
+            <div class="field">
+              <label>الخامة / المواصفة</label>
+              <input type="text" id="fieldMaterial" class="input" placeholder="مثال: جلد طبيعي 100% أو قطن مصري" />
+            </div>
+            <div class="field">
+              <label>إحساس الملمس (Tag)</label>
+              <input type="text" id="fieldFeel" class="input" placeholder="مثال: ناعم ومسامي، مرن ومتين" />
+            </div>
+            <div class="field">
+              <label>وصف تفصيلي يظهر للمستخدم</label>
+              <textarea id="fieldDescription" class="textarea" placeholder="اشرح ميزة هذا الجزء من المنتج..."></textarea>
+            </div>
+            <div class="field hidden" id="radiusFieldWrap">
+              <label>
+                <span>حجم الدائرة (نصف القطر)</span>
+                <span id="radiusValueLabel" dir="ltr">0.07</span>
+              </label>
+              <input type="range" id="fieldRadius" min="0.02" max="0.30" step="0.005" value="0.07" style="width:100%;" />
+            </div>
+            <div class="field">
+              <label>لون التحديد</label>
+              <div class="swatches" id="colorSwatches"></div>
+            </div>
+            <div style="display:flex;gap:8px;margin-top:14px;">
+              <button class="btn btn-danger btn-sm" id="deleteRegionBtn" style="flex:1;">🗑 حذف هذه المنطقة</button>
+              <button class="btn btn-success btn-sm" id="saveBtnSide" style="flex:1;">💾 حفظ JSON</button>
+            </div>
+          </div>
+        </aside>
+      </div>
+
+      <!-- TAB 2: LIVE TOUCH MAGNIFIER PREVIEW -->
+      <div id="previewTab" class="preview-layout hidden">
+        <div class="panel">
+          <div class="toolbar">
+            <div class="tool-group">
+              <span style="font-size:12px;color:var(--muted);">التكبير:</span>
+              <button class="btn btn-sm zoom-btn" data-zoom="2">2x</button>
+              <button class="btn btn-sm zoom-btn active" data-zoom="2.5">2.5x</button>
+              <button class="btn btn-sm zoom-btn" data-zoom="3">3x</button>
+              <button class="btn btn-sm zoom-btn" data-zoom="4">4x</button>
+            </div>
+            <div class="tool-group">
+              <label class="pill" style="cursor:pointer;">
+                <input type="checkbox" id="showHintsChk" checked /> نقاط التلميح
+              </label>
+              <label class="pill" style="cursor:pointer;">
+                <input type="checkbox" id="touchLockChk" checked /> وضع لمس حر (موبايل)
+              </label>
+              <label class="pill" style="cursor:pointer;">
+                <input type="checkbox" id="hapticChk" checked /> اهتزاز
+              </label>
+            </div>
+          </div>
+
+          <div id="previewUnsavedBanner" class="pill warning hidden" style="width:100%;margin-bottom:10px;border-radius:10px;padding:8px 12px;justify-content:space-between;">
+            <span>⚠ لديك تعديلات غير محفوظة — المعاينة الآن تقرأ الملف العام المحفوظ فقط.</span>
+            <button class="btn btn-sm btn-success" id="saveAndReloadPreviewBtn">احفظ وحدّث المعاينة</button>
+          </div>
+
+          <div class="stage-outer">
+            <div class="preview-stage-inner touch-locked" id="previewStage">
+              <img id="previewImg" alt="معاينة الصورة الأصلية" />
+              <div id="previewHintsLayer"></div>
+              <div id="touchCrosshair" class="touch-crosshair"></div>
+              <div id="magnifierLoupe" class="loupe">
+                <span id="loupeZoomTag" class="loupe-zoom-tag">2.5x</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="stage-hint">
+            <span>مرّر الماوس أو اسحب إصبعك فوق الصورة لتظهر المكبّرة وتتغير الواصفات تلقائياً حسب مكان التركيز.</span>
+            <span id="previewSourceBadge" class="pill" style="padding:2px 8px;">-</span>
+          </div>
+        </div>
+
+        <aside style="display:flex;flex-direction:column;gap:14px;">
+          <div class="live-card" id="liveDescriptorCard">
+            <div id="liveIdleState">
+              <div style="font-size:28px;margin-bottom:8px;">👆</div>
+              <h3 style="margin:0 0 6px;">استكشف خامة المنتج</h3>
+              <p style="margin:0;color:var(--muted);font-size:13px;">
+                مرّر إصبعك أو مؤشر الماوس فوق الصورة الأصلية لرؤية التفاصيل المكبّرة وقراءة واصفات كل جزء.
+              </p>
+            </div>
+            <div id="liveMatchedState" class="hidden">
+              <div class="live-card-header">
+                <span class="color-dot" id="liveDot"></span>
+                <h3 id="liveTitle">-</h3>
+              </div>
+              <div class="tag-row">
+                <span class="spec-tag hidden" id="liveMaterial"></span>
+                <span class="feel-tag hidden" id="liveFeel"></span>
+              </div>
+              <p id="liveDescription" style="margin:0;color:#dbeafe;font-size:14px;white-space:pre-line;"></p>
+            </div>
+          </div>
+
+          <div class="panel">
+            <strong style="font-size:13px;">الأجزاء المعرّفة في ملف JSON (<span id="previewRegionCount">0</span>)</strong>
+            <div id="previewChips" class="chips-wrap"></div>
+          </div>
+        </aside>
+      </div>
+
+      <!-- TAB 3: JSON & URLS -->
+      <div id="jsonTab" class="panel hidden">
+        <div class="toolbar">
+          <div class="tool-group" style="flex-direction:column;align-items:flex-start;gap:6px;">
+            <div>
+              <span style="font-size:12px;color:var(--muted);">رابط الصورة الأصلية: </span>
+              <a id="originalImageLink" href="#" target="_blank" class="path-code" style="text-decoration:none;">-</a>
+            </div>
+            <div>
+              <span style="font-size:12px;color:var(--muted);">رابط ملف JSON العام للويب: </span>
+              <a id="publicJsonLink" href="#" target="_blank" class="path-code" style="text-decoration:none;">-</a>
+            </div>
+          </div>
+          <div class="tool-group">
+            <button class="btn btn-sm" id="copyJsonBtn">📋 نسخ JSON</button>
+            <button class="btn btn-sm btn-success" id="saveBtnJsonTab">💾 حفظ إلى S3</button>
+          </div>
+        </div>
+        <pre id="jsonPreviewPre" class="json-pre"></pre>
+      </div>
+    </section>
+  </main>
+
+  <div id="toast" class="toast"></div>
+
+  <script>
+    (function () {
+      const COLORS = ["#38bdf8", "#22c55e", "#f59e0b", "#ec4899", "#a855f7", "#ef4444"];
+
+      const state = {
+        view: "gallery", // gallery | workspace
+        tab: "editor",   // editor | preview | json
+        gallery: {
+          page: 1,
+          limit: 24,
+          q: "",
+          folder: "product",
+          status: "all",
+          items: [],
+          pagination: null,
+          folders: [],
+          stats: null,
+          didInitialFallback: false,
+        },
+        currentImage: null,
+        regions: [],
+        selectedId: null,
+        tool: "circle", // circle | polygon | sam | select
+        draftPolygon: [],
+        sam: {
+          worker: null,
+          modelReady: false,
+          device: "",
+          encodedUrl: null,
+          busy: false,
+          prompts: [],      // [{ x, y, label: 1 | 0 }]
+          candidates: [],   // [{ points, score, areaRatio }]
+          activeIdx: 0,
+        },
+        dirty: false,
+        dragging: null,
+        savedJsonDoc: null,
+        savedJsonExists: false,
+        preview: {
+          zoom: 2.5,
+          activeRegionId: null,
+        },
+      };
+
+      // DOM refs
+      const el = (id) => document.getElementById(id);
+      const galleryView = el("galleryView");
+      const workspaceView = el("workspaceView");
+      const backToGalleryBtn = el("backToGalleryBtn");
+      const statsPill = el("statsPill");
+
+      const searchInput = el("searchInput");
+      const folderSelect = el("folderSelect");
+      const statusSelect = el("statusSelect");
+      const limitSelect = el("limitSelect");
+      const refreshBtn = el("refreshBtn");
+      const galleryGrid = el("galleryGrid");
+      const galleryStatus = el("galleryStatus");
+      const paginationBar = el("paginationBar");
+
+      const wsImageName = el("wsImageName");
+      const wsJsonPath = el("wsJsonPath");
+      const dirtyPill = el("dirtyPill");
+
+      const editorTab = el("editorTab");
+      const previewTab = el("previewTab");
+      const jsonTab = el("jsonTab");
+
+      const editorStage = el("editorStage");
+      const editorImg = el("editorImg");
+      const editorSvg = el("editorSvg");
+      const toolHelpText = el("toolHelpText");
+      const cursorCoordText = el("cursorCoordText");
+      const polygonControls = el("polygonControls");
+      const polyCountPill = el("polyCountPill");
+      const samBar = el("samBar");
+      const samStatusText = el("samStatusText");
+      const samProgressWrap = el("samProgressWrap");
+      const samProgressFill = el("samProgressFill");
+      const samActionGroup = el("samActionGroup");
+      const samCandidateBtns = el("samCandidateBtns");
+
+      const regionCount = el("regionCount");
+      const regionList = el("regionList");
+      const noSelectionBox = el("noSelectionBox");
+      const regionForm = el("regionForm");
+      const fieldTitle = el("fieldTitle");
+      const fieldMaterial = el("fieldMaterial");
+      const fieldFeel = el("fieldFeel");
+      const fieldDescription = el("fieldDescription");
+      const fieldRadius = el("fieldRadius");
+      const radiusFieldWrap = el("radiusFieldWrap");
+      const radiusValueLabel = el("radiusValueLabel");
+      const colorSwatches = el("colorSwatches");
+
+      const previewStage = el("previewStage");
+      const previewImg = el("previewImg");
+      const previewHintsLayer = el("previewHintsLayer");
+      const touchCrosshair = el("touchCrosshair");
+      const magnifierLoupe = el("magnifierLoupe");
+      const loupeZoomTag = el("loupeZoomTag");
+      const previewUnsavedBanner = el("previewUnsavedBanner");
+      const previewSourceBadge = el("previewSourceBadge");
+      const liveDescriptorCard = el("liveDescriptorCard");
+      const liveIdleState = el("liveIdleState");
+      const liveMatchedState = el("liveMatchedState");
+      const liveDot = el("liveDot");
+      const liveTitle = el("liveTitle");
+      const liveMaterial = el("liveMaterial");
+      const liveFeel = el("liveFeel");
+      const liveDescription = el("liveDescription");
+      const previewRegionCount = el("previewRegionCount");
+      const previewChips = el("previewChips");
+
+      const jsonPreviewPre = el("jsonPreviewPre");
+      const originalImageLink = el("originalImageLink");
+      const publicJsonLink = el("publicJsonLink");
+
+      let toastTimer = null;
+      function showToast(msg, type = "") {
+        const t = el("toast");
+        t.textContent = msg;
+        t.className = `toast show ${type}`;
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => {
+          t.className = "toast";
+        }, 3000);
+      }
+
+      function encodePath(p) {
+        return String(p)
+          .split("/")
+          .map((s) => encodeURIComponent(s))
+          .join("/");
+      }
+
+      function formatSize(bytes) {
+        if (!bytes) return "";
+        if (bytes < 1024) return `${bytes} B`;
+        if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+        return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+      }
+
+      function round4(n) {
+        return Math.round(n * 10000) / 10000;
+      }
+
+      function clamp01(n) {
+        return round4(Math.min(1, Math.max(0, n)));
+      }
+
+      function escapeHtml(str) {
+        return String(str || "")
+          .replace(/&/g, "&amp;")
+          .replace(/</g, "&lt;")
+          .replace(/>/g, "&gt;")
+          .replace(/"/g, "&quot;");
+      }
+
+      // ─── Geometry & Hit Detection (shared between Editor & Storefront Preview) ───
+      function pointInPolygon(x, y, points) {
+        let inside = false;
+        for (let i = 0, j = points.length - 1; i < points.length; j = i++) {
+          const xi = points[i][0], yi = points[i][1];
+          const xj = points[j][0], yj = points[j][1];
+          const intersect =
+            yi > y !== yj > y &&
+            x < ((xj - xi) * (y - yi)) / (yj - yi + 1e-12) + xi;
+          if (intersect) inside = !inside;
+        }
+        return inside;
+      }
+
+      function polygonArea(points) {
+        let area = 0;
+        for (let i = 0, j = points.length - 1; i < points.length; j = i++) {
+          area += points[j][0] * points[i][1] - points[i][0] * points[j][1];
+        }
+        return Math.abs(area / 2);
+      }
+
+      function regionCenter(region) {
+        if (region.shape === "circle") return [region.x, region.y];
+        const pts = region.points || [];
+        if (!pts.length) return [0.5, 0.5];
+        let sx = 0, sy = 0;
+        for (const p of pts) { sx += p[0]; sy += p[1]; }
+        return [sx / pts.length, sy / pts.length];
+      }
+
+      function findHitRegion(nx, ny, regions, imgW, imgH) {
+        if (!regions || !regions.length || !imgW || !imgH) return null;
+        const minDim = Math.min(imgW, imgH);
+        const matches = [];
+
+        for (const r of regions) {
+          if (r.shape === "circle") {
+            const dx = (nx - r.x) * imgW;
+            const dy = (ny - r.y) * imgH;
+            const radPx = (r.radius || 0.06) * minDim;
+            if (Math.hypot(dx, dy) <= radPx) {
+              matches.push({ region: r, area: Math.PI * r.radius * r.radius });
+            }
+          } else if (r.shape === "polygon" && Array.isArray(r.points) && r.points.length >= 3) {
+            if (pointInPolygon(nx, ny, r.points)) {
+              matches.push({ region: r, area: polygonArea(r.points) });
+            }
+          }
+        }
+
+        if (!matches.length) return null;
+        // Prefer smaller / more specific region when overlapping
+        matches.sort((a, b) => a.area - b.area);
+        return matches[0].region;
+      }
+
+      // ─── Gallery Loading & Rendering ───
+      async function loadGallery(forceRefresh = false) {
+        const g = state.gallery;
+        galleryStatus.textContent = "جاري تحميل وفهرسة صور المنتجات من S3 (أول مرة قد تستغرق بضع ثوانٍ، وبعدها التصفح والبحث فوري)...";
+        galleryStatus.classList.remove("hidden");
+        galleryGrid.innerHTML = "";
+        paginationBar.innerHTML = "";
+
+        const params = new URLSearchParams({
+          page: String(g.page),
+          limit: String(g.limit),
+          q: g.q,
+          folder: g.folder,
+          status: g.status,
+        });
+        if (forceRefresh) params.set("refresh", "1");
+
+        try {
+          const res = await fetch(`/hotspots/api/images?${params.toString()}`);
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          const data = await res.json();
+
+          // If default "product" folder doesn't exist in this bucket, fall back to all folders once.
+          if (!g.didInitialFallback && g.folder === "product" && !g.q && g.status === "all" && (data.stats?.totalImages || 0) === 0) {
+            g.didInitialFallback = true;
+            g.folder = "";
+            return loadGallery(forceRefresh);
+          }
+          g.didInitialFallback = true;
+
+          g.items = data.items || [];
+          g.pagination = data.pagination;
+          g.folders = data.folders || [];
+          g.stats = data.stats;
+
+          renderFolderOptions();
+          renderStats();
+          renderGallery();
+          renderPagination();
+        } catch (err) {
+          galleryStatus.textContent = `تعذر تحميل الصور: ${err.message}. تأكد من تشغيل MinIO / S3.`;
+          galleryStatus.classList.remove("hidden");
+        }
+      }
+
+      function renderFolderOptions() {
+        const current = state.gallery.folder;
+        const set = new Set(state.gallery.folders);
+        if (current && current !== "__root__") set.add(current);
+        const opts = [
+          '<option value="product">صور المنتجات (product)</option>',
+          '<option value="">كل المجلدات (originals/)</option>',
+          '<option value="__root__">(المجلد الرئيسي فقط)</option>',
+        ];
+        for (const f of Array.from(set).sort()) {
+          if (f === "product") continue;
+          opts.push(`<option value="${escapeHtml(f)}">${escapeHtml(f)}</option>`);
+        }
+        folderSelect.innerHTML = opts.join("");
+        folderSelect.value = current;
+      }
+
+      function renderStats() {
+        const s = state.gallery.stats;
+        if (!s) return;
+        statsPill.innerHTML = `الصور: <strong>${s.totalImages}</strong> · لها JSON: <strong>${s.annotatedCount}</strong>`;
+      }
+
+      function renderGallery() {
+        const items = state.gallery.items;
+        if (!items.length) {
+          galleryStatus.textContent = "لا توجد صور مطابقة للبحث أو الفلتر الحالي.";
+          galleryStatus.classList.remove("hidden");
+          galleryGrid.innerHTML = "";
+          return;
+        }
+        galleryStatus.classList.add("hidden");
+
+        galleryGrid.innerHTML = items
+          .map((item, idx) => {
+            const badgeClass = item.hasJson ? "has-json" : "no-json";
+            const badgeText = item.hasJson ? "✓ JSON محفوظ" : "بدون واصفات";
+            return `
+              <article class="image-card">
+                <div class="thumb-wrap" data-open-editor="${idx}">
+                  <img
+                    src="${escapeHtml(item.thumbnailUrl)}"
+                    alt="${escapeHtml(item.name)}"
+                    loading="lazy"
+                    onerror="this.onerror=null;this.src='${escapeHtml(item.imageUrl)}';"
+                  />
+                  <span class="thumb-badge ${badgeClass}">${badgeText}</span>
+                </div>
+                <div class="card-body">
+                  <div class="card-name" title="${escapeHtml(item.path)}">${escapeHtml(item.name)}</div>
+                  <div class="card-meta">
+                    <span>${escapeHtml(item.folder || "root")}</span>
+                    <span>${formatSize(item.size)}</span>
+                  </div>
+                  <div class="card-actions">
+                    <button class="btn btn-sm btn-primary" data-open-editor="${idx}">🎯 تحديد النقاط</button>
+                    <button class="btn btn-sm" data-open-preview="${idx}">🔍 المكبّرة</button>
+                  </div>
+                </div>
+              </article>
+            `;
+          })
+          .join("");
+
+        galleryGrid.querySelectorAll("[data-open-editor]").forEach((node) => {
+          node.addEventListener("click", () => {
+            const item = state.gallery.items[Number(node.dataset.openEditor)];
+            if (item) openWorkspace(item, "editor");
+          });
+        });
+
+        galleryGrid.querySelectorAll("[data-open-preview]").forEach((node) => {
+          node.addEventListener("click", () => {
+            const item = state.gallery.items[Number(node.dataset.openPreview)];
+            if (item) openWorkspace(item, "preview");
+          });
+        });
+      }
+
+      function renderPagination() {
+        const p = state.gallery.pagination;
+        if (!p || p.total === 0) {
+          paginationBar.innerHTML = "";
+          return;
+        }
+
+        const parts = [];
+        parts.push(`<button class="btn btn-sm" id="pgPrev" ${p.hasPrev ? "" : "disabled"}>السابق</button>`);
+
+        const start = Math.max(1, p.page - 2);
+        const end = Math.min(p.totalPages, p.page + 2);
+        if (start > 1) {
+          parts.push(`<button class="btn btn-sm" data-pg="1">1</button>`);
+          if (start > 2) parts.push(`<span class="pill">...</span>`);
+        }
+        for (let i = start; i <= end; i++) {
+          parts.push(`<button class="btn btn-sm ${i === p.page ? "active" : ""}" data-pg="${i}">${i}</button>`);
+        }
+        if (end < p.totalPages) {
+          if (end < p.totalPages - 1) parts.push(`<span class="pill">...</span>`);
+          parts.push(`<button class="btn btn-sm" data-pg="${p.totalPages}">${p.totalPages}</button>`);
+        }
+
+        parts.push(`<button class="btn btn-sm" id="pgNext" ${p.hasNext ? "" : "disabled"}>التالي</button>`);
+        parts.push(`<span class="pill">صفحة <strong>${p.page}</strong> من <strong>${p.totalPages}</strong> (الإجمالي: ${p.total})</span>`);
+
+        paginationBar.innerHTML = parts.join("");
+
+        el("pgPrev")?.addEventListener("click", () => {
+          state.gallery.page = Math.max(1, p.page - 1);
+          loadGallery();
+        });
+        el("pgNext")?.addEventListener("click", () => {
+          state.gallery.page = Math.min(p.totalPages, p.page + 1);
+          loadGallery();
+        });
+        paginationBar.querySelectorAll("[data-pg]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            state.gallery.page = Number(btn.dataset.pg);
+            loadGallery();
+          });
+        });
+      }
+
+      // ─── Workspace (Editor / Preview / JSON) ───
+      function setDirty(flag) {
+        state.dirty = flag;
+        dirtyPill.classList.toggle("hidden", !flag);
+        previewUnsavedBanner.classList.toggle("hidden", !flag);
+      }
+
+      async function openWorkspace(item, initialTab = "editor") {
+        state.currentImage = item;
+        state.view = "workspace";
+        state.selectedId = null;
+        state.draftPolygon = [];
+        resetSamDraft();
+        state.regions = [];
+        state.savedJsonDoc = null;
+        state.savedJsonExists = false;
+        setDirty(false);
+
+        galleryView.classList.add("hidden");
+        workspaceView.classList.remove("hidden");
+        backToGalleryBtn.classList.remove("hidden");
+
+        wsImageName.textContent = item.name;
+        wsJsonPath.textContent = item.jsonPath;
+        originalImageLink.textContent = item.imageUrl;
+        originalImageLink.href = item.imageUrl;
+        publicJsonLink.textContent = item.jsonUrl;
+        publicJsonLink.href = item.jsonUrl;
+
+        editorImg.src = item.imageUrl;
+        previewImg.src = item.imageUrl;
+
+        // Fetch existing descriptor JSON from API
+        try {
+          const res = await fetch(`/hotspots/api/descriptors/${encodePath(item.path)}`);
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          const payload = await res.json();
+          state.savedJsonExists = Boolean(payload.exists);
+          state.savedJsonDoc = payload.data || { version: 1, image: item.path, regions: [] };
+          state.regions = JSON.parse(JSON.stringify(state.savedJsonDoc.regions || []));
+          if (state.regions.length > 0) {
+            state.selectedId = state.regions[0].id;
+          }
+        } catch (err) {
+          showToast(`تعذر قراءة ملف JSON: ${err.message}`, "error");
+        }
+
+        renderRegionList();
+        renderRegionForm();
+        renderEditorSvg();
+        renderJsonPreview();
+        switchTab(initialTab);
+        if (state.tool === "sam") {
+          prepareSamForCurrentImage();
+        }
+      }
+
+      function switchTab(tab) {
+        state.tab = tab;
+        document.querySelectorAll(".mode-tab").forEach((b) => {
+          b.classList.toggle("active", b.dataset.tab === tab);
+        });
+        editorTab.classList.toggle("hidden", tab !== "editor");
+        previewTab.classList.toggle("hidden", tab !== "preview");
+        jsonTab.classList.toggle("hidden", tab !== "json");
+
+        if (tab === "editor") {
+          renderEditorSvg();
+        } else if (tab === "preview") {
+          loadPublicPreviewJson();
+        } else if (tab === "json") {
+          renderJsonPreview();
+        }
+      }
+
+      function buildCurrentJsonDoc() {
+        return {
+          version: 1,
+          image: state.currentImage ? state.currentImage.path : "",
+          updatedAt: new Date().toISOString(),
+          regions: state.regions,
+        };
+      }
+
+      function renderJsonPreview() {
+        jsonPreviewPre.textContent = JSON.stringify(buildCurrentJsonDoc(), null, 2);
+      }
+
+      async function saveDescriptors() {
+        if (!state.currentImage) return;
+        const pathEnc = encodePath(state.currentImage.path);
+        const btns = [el("saveBtn"), el("saveBtnSide"), el("saveBtnJsonTab"), el("saveAndReloadPreviewBtn")];
+        btns.forEach((b) => { if (b) b.disabled = true; });
+
+        try {
+          const res = await fetch(`/hotspots/api/descriptors/${pathEnc}`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ regions: state.regions }),
+          });
+          const data = await res.json();
+          if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+
+          state.savedJsonDoc = data.data;
+          state.savedJsonExists = true;
+          state.regions = JSON.parse(JSON.stringify(data.data.regions || []));
+          state.currentImage.hasJson = true;
+          setDirty(false);
+          renderRegionList();
+          renderRegionForm();
+          renderEditorSvg();
+          renderJsonPreview();
+          showToast(`تم الحفظ بنجاح: ${data.jsonPath}`, "success");
+
+          if (state.tab === "preview") {
+            await loadPublicPreviewJson();
+          }
+        } catch (err) {
+          showToast(`فشل الحفظ: ${err.message}`, "error");
+        } finally {
+          btns.forEach((b) => { if (b) b.disabled = false; });
+        }
+      }
+
+      // ─── Browser SlimSAM Web Worker Integration ───
+      function getSamImageUrl() {
+        if (!state.currentImage) return null;
+        // Use a 1024px-capped copy on the same origin (SAM internally uses 1024px).
+        return `${window.location.origin}/image/upload/w_1024,c_limit/q_auto:good/${encodePath(state.currentImage.path)}`;
+      }
+
+      function ensureSamWorker() {
+        if (state.sam.worker) return state.sam.worker;
+        const worker = new Worker("/hotspots/sam-worker.js", { type: "module" });
+        worker.addEventListener("message", (e) => {
+          const msg = e.data || {};
+          if (msg.type === "status") {
+            samStatusText.textContent = `⏳ ${msg.message}`;
+            state.sam.busy = true;
+          } else if (msg.type === "progress") {
+            samProgressWrap.classList.remove("hidden");
+            samProgressFill.style.width = `${msg.progress}%`;
+            samStatusText.textContent = `⏳ جاري تحميل SlimSAM في المتصفح (${msg.progress}%)...`;
+          } else if (msg.type === "model_ready") {
+            state.sam.modelReady = true;
+            state.sam.device = msg.device || "wasm";
+            samProgressWrap.classList.add("hidden");
+            samStatusText.textContent = `✓ تم تحميل SlimSAM (${state.sam.device.toUpperCase()}) — جاري تحليل الصورة...`;
+          } else if (msg.type === "image_ready") {
+            state.sam.encodedUrl = msg.imageUrl;
+            state.sam.busy = false;
+            samProgressWrap.classList.add("hidden");
+            samStatusText.textContent = `✓ SAM جاهز (${(msg.device || state.sam.device).toUpperCase()})! انقر على أي جزء من المنتج (الأيسر للتحديد، الأيمن للاستبعاد).`;
+          } else if (msg.type === "segment_result") {
+            state.sam.busy = false;
+            state.sam.candidates = msg.candidates || [];
+            state.sam.activeIdx = msg.bestIdx || 0;
+            if (!state.sam.candidates.length) {
+              samStatusText.textContent = "لم يتم العثور على منطقة واضحة عند هذه النقطة — جرّب النقر في منتصف الجزء.";
+              samActionGroup.classList.add("hidden");
+            } else {
+              const active = state.sam.candidates[state.sam.activeIdx];
+              samStatusText.textContent = `✓ تم التحديد (${active.points.length} نقطة) — يمكنك النقر لتحسين التحديد أو اضغط "اعتماد كمنطقة".`;
+              renderSamCandidates();
+            }
+            renderEditorSvg();
+          } else if (msg.type === "error") {
+            state.sam.busy = false;
+            samProgressWrap.classList.add("hidden");
+            samStatusText.textContent = `⚠ خطأ SAM: ${msg.message}`;
+            showToast(`خطأ في SAM: ${msg.message}`, "error");
+          }
+        });
+        worker.addEventListener("error", (err) => {
+          state.sam.busy = false;
+          samStatusText.textContent = `⚠ تعذر تشغيل SAM Worker: ${err.message || "خطأ غير معروف"}`;
+        });
+        state.sam.worker = worker;
+        return worker;
+      }
+
+      function prepareSamForCurrentImage() {
+        const url = getSamImageUrl();
+        if (!url) return;
+        const worker = ensureSamWorker();
+        if (state.sam.encodedUrl === url && !state.sam.busy) {
+          samStatusText.textContent = `✓ SAM جاهز (${(state.sam.device || "WASM").toUpperCase()})! انقر على أي جزء من المنتج (الأيسر للتحديد، الأيمن للاستبعاد).`;
+          return;
+        }
+        state.sam.busy = true;
+        samStatusText.textContent = state.sam.modelReady
+          ? "⏳ جاري تحليل الصورة (Image Embedding)..."
+          : "⏳ جاري تحميل نموذج SlimSAM في المتصفح (أول مرة فقط)...";
+        worker.postMessage({ type: "prepare", imageUrl: url });
+      }
+
+      function resetSamDraft() {
+        state.sam.prompts = [];
+        state.sam.candidates = [];
+        state.sam.activeIdx = 0;
+        samActionGroup.classList.add("hidden");
+        samCandidateBtns.innerHTML = "";
+        renderEditorSvg();
+      }
+
+      function renderSamCandidates() {
+        const cands = state.sam.candidates;
+        if (!cands.length) {
+          samActionGroup.classList.add("hidden");
+          return;
+        }
+        samActionGroup.classList.remove("hidden");
+        const labels = cands.length === 3 ? ["دقيق", "متوسط", "كامل"] : cands.map((_, i) => `خيار ${i + 1}`);
+        samCandidateBtns.innerHTML = cands
+          .map(
+            (c, idx) => `
+              <button type="button" class="btn btn-sm ${idx === state.sam.activeIdx ? "active" : ""}" data-sam-cand="${idx}" title="ثقة ${Math.round(c.score * 100)}%">
+                ${labels[idx]} (${c.points.length})
+              </button>
+            `,
+          )
+          .join("");
+        samCandidateBtns.querySelectorAll("[data-sam-cand]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            state.sam.activeIdx = Number(btn.dataset.samCand);
+            renderSamCandidates();
+            renderEditorSvg();
+          });
+        });
+      }
+
+      function acceptSamCandidate() {
+        const cand = state.sam.candidates[state.sam.activeIdx];
+        if (!cand || !cand.points || cand.points.length < 3) return;
+        const id = `r_${Date.now()}`;
+        const color = COLORS[state.regions.length % COLORS.length];
+        state.regions.push({
+          id,
+          shape: "polygon",
+          points: cand.points,
+          title: `جزء ${state.regions.length + 1}`,
+          material: "",
+          feel: "",
+          description: "",
+          color,
+        });
+        state.selectedId = id;
+        setDirty(true);
+        resetSamDraft();
+        renderRegionList();
+        renderRegionForm();
+        renderEditorSvg();
+        renderJsonPreview();
+        fieldTitle.focus();
+        showToast("تمت إضافة المنطقة من SAM — أدخل الواصفات ثم احفظ JSON", "success");
+      }
+
+      // ─── Editor Tooling & SVG Overlay ───
+      function setTool(tool) {
+        state.tool = tool;
+        state.draftPolygon = [];
+        if (tool !== "sam") {
+          resetSamDraft();
+        }
+        updatePolygonControls();
+        samBar.classList.toggle("hidden", tool !== "sam");
+        document.querySelectorAll("[data-tool]").forEach((b) => {
+          b.classList.toggle("active", b.dataset.tool === tool);
+        });
+
+        if (tool === "circle") {
+          toolHelpText.textContent = "انقر على أي مكان في الصورة لإضافة نقطة دائرية، أو اسحب أي نقطة لتحريكها.";
+        } else if (tool === "polygon") {
+          toolHelpText.textContent = "انقر نقاطاً متتالية حول الجزء المطلوب ثم اضغط (إنهاء المضلع) أو انقر على أول نقطة.";
+        } else if (tool === "sam") {
+          toolHelpText.textContent = "🪄 وضع SAM: انقر يساراً على الجزء للتحديد، ويميناً لاستبعاد مساحة، ثم اضغط (اعتماد كمنطقة) أو Enter.";
+          prepareSamForCurrentImage();
+        } else {
+          toolHelpText.textContent = "انقر على أي منطقة لتحديدها، واسحب مركز الدائرة أو رؤوس المضلع لتعديل مكانها.";
+        }
+        renderEditorSvg();
+      }
+
+      function updatePolygonControls() {
+        const show = state.tool === "polygon" && state.draftPolygon.length > 0;
+        polygonControls.classList.toggle("hidden", !show);
+        polyCountPill.textContent = `${state.draftPolygon.length} نقاط`;
+        el("polyFinishBtn").disabled = state.draftPolygon.length < 3;
+      }
+
+      function finishDraftPolygon() {
+        if (state.draftPolygon.length < 3) {
+          showToast("المضلع يحتاج 3 نقاط على الأقل", "error");
+          return;
+        }
+        const id = `r_${Date.now()}`;
+        const color = COLORS[state.regions.length % COLORS.length];
+        state.regions.push({
+          id,
+          shape: "polygon",
+          points: state.draftPolygon.map((p) => [clamp01(p[0]), clamp01(p[1])]),
+          title: `منطقة ${state.regions.length + 1}`,
+          material: "",
+          feel: "",
+          description: "",
+          color,
+        });
+        state.draftPolygon = [];
+        state.selectedId = id;
+        setDirty(true);
+        updatePolygonControls();
+        renderRegionList();
+        renderRegionForm();
+        renderEditorSvg();
+        renderJsonPreview();
+        fieldTitle.focus();
+      }
+
+      function getStageNormCoords(e, stageEl) {
+        const rect = stageEl.getBoundingClientRect();
+        if (!rect.width || !rect.height) return null;
+        return {
+          nx: clamp01((e.clientX - rect.left) / rect.width),
+          ny: clamp01((e.clientY - rect.top) / rect.height),
+          rect,
+        };
+      }
+
+      function renderEditorSvg() {
+        const w = editorImg.clientWidth;
+        const h = editorImg.clientHeight;
+        if (!w || !h) return;
+
+        editorSvg.setAttribute("viewBox", `0 0 ${w} ${h}`);
+        const minDim = Math.min(w, h);
+        const parts = [];
+
+        state.regions.forEach((r, idx) => {
+          const selected = r.id === state.selectedId;
+          const color = r.color || "#38bdf8";
+          const fillOpacity = selected ? 0.32 : 0.18;
+          const strokeWidth = selected ? 3 : 2;
+
+          if (r.shape === "circle") {
+            const cx = r.x * w;
+            const cy = r.y * h;
+            const rad = (r.radius || 0.06) * minDim;
+            parts.push(`
+              <g data-region-id="${escapeHtml(r.id)}" style="cursor:grab;">
+                <circle cx="${cx}" cy="${cy}" r="${rad}" fill="${color}" fill-opacity="${fillOpacity}" stroke="${color}" stroke-width="${strokeWidth}" />
+                <circle cx="${cx}" cy="${cy}" r="11" fill="${color}" stroke="#fff" stroke-width="2" />
+                <text x="${cx}" y="${cy + 4}" text-anchor="middle" fill="#0b1020" font-size="11" font-weight="700" pointer-events="none">${idx + 1}</text>
+              </g>
+            `);
+          } else if (r.shape === "polygon" && r.points?.length >= 3) {
+            const ptsStr = r.points.map((p) => `${p[0] * w},${p[1] * h}`).join(" ");
+            const [cxN, cyN] = regionCenter(r);
+            const cx = cxN * w;
+            const cy = cyN * h;
+            parts.push(`
+              <g data-region-id="${escapeHtml(r.id)}" style="cursor:pointer;">
+                <polygon points="${ptsStr}" fill="${color}" fill-opacity="${fillOpacity}" stroke="${color}" stroke-width="${strokeWidth}" />
+                <circle cx="${cx}" cy="${cy}" r="11" fill="${color}" stroke="#fff" stroke-width="2" />
+                <text x="${cx}" y="${cy + 4}" text-anchor="middle" fill="#0b1020" font-size="11" font-weight="700" pointer-events="none">${idx + 1}</text>
+              </g>
+            `);
+            if (selected) {
+              r.points.forEach((pt, vIdx) => {
+                parts.push(`
+                  <circle
+                    cx="${pt[0] * w}" cy="${pt[1] * h}" r="6.5"
+                    fill="#fff" stroke="${color}" stroke-width="2.5"
+                    data-vertex-region="${escapeHtml(r.id)}" data-vertex-index="${vIdx}"
+                    style="cursor:move;"
+                  />
+                `);
+              });
+            }
+          }
+        });
+
+        // Draft polygon preview
+        if (state.draftPolygon.length > 0) {
+          const ptsStr = state.draftPolygon.map((p) => `${p[0] * w},${p[1] * h}`).join(" ");
+          parts.push(`<polyline points="${ptsStr}" fill="rgba(56,189,248,0.16)" stroke="#38bdf8" stroke-width="2.5" stroke-dasharray="6 4" />`);
+          state.draftPolygon.forEach((pt, i) => {
+            parts.push(`<circle cx="${pt[0] * w}" cy="${pt[1] * h}" r="${i === 0 ? 7.5 : 5}" fill="${i === 0 ? "#22c55e" : "#fff"}" stroke="#0b1020" stroke-width="2" />`);
+          });
+        }
+
+        // SAM candidate mask polygon & prompt clicks preview
+        const activeSam = state.sam.candidates[state.sam.activeIdx];
+        if (state.tool === "sam" && activeSam?.points?.length >= 3) {
+          const ptsStr = activeSam.points.map((p) => `${p[0] * w},${p[1] * h}`).join(" ");
+          parts.push(`<polygon points="${ptsStr}" fill="rgba(56,189,248,0.34)" stroke="#38bdf8" stroke-width="3" stroke-dasharray="7 4" pointer-events="none" />`);
+        }
+        if (state.tool === "sam" && state.sam.prompts.length > 0) {
+          state.sam.prompts.forEach((pt) => {
+            const isPos = pt.label !== 0;
+            const px = pt.x * w;
+            const py = pt.y * h;
+            parts.push(`
+              <g pointer-events="none">
+                <circle cx="${px}" cy="${py}" r="8" fill="${isPos ? "#22c55e" : "#ef4444"}" stroke="#fff" stroke-width="2" />
+                <text x="${px}" y="${py + 4}" text-anchor="middle" fill="#fff" font-size="12" font-weight="700">${isPos ? "+" : "−"}</text>
+              </g>
+            `);
+          });
+        }
+
+        editorSvg.innerHTML = parts.join("");
+      }
+
+      editorStage.addEventListener("contextmenu", (e) => {
+        if (state.tool === "sam") {
+          e.preventDefault();
+        }
+      });
+
+      editorStage.addEventListener("pointerdown", (e) => {
+        const coords = getStageNormCoords(e, editorStage);
+        if (!coords) return;
+
+        // 0) SAM one-click segmentation (left click = include +, right click = exclude -)
+        if (state.tool === "sam") {
+          e.preventDefault();
+          const url = getSamImageUrl();
+          if (!url) return;
+          const worker = ensureSamWorker();
+          const label = e.button === 2 ? 0 : 1;
+          state.sam.prompts.push({ x: coords.nx, y: coords.ny, label });
+          state.sam.busy = true;
+          samStatusText.textContent = "⏳ جاري استخراج حدود الجزء عبر SAM...";
+          renderEditorSvg();
+          worker.postMessage({
+            type: "segment",
+            imageUrl: url,
+            points: state.sam.prompts,
+          });
+          return;
+        }
+
+        // 1) Dragging a polygon vertex?
+        const vRegionId = e.target?.dataset?.vertexRegion;
+        if (vRegionId) {
+          e.preventDefault();
+          state.dragging = {
+            type: "vertex",
+            regionId: vRegionId,
+            vertexIndex: Number(e.target.dataset.vertexIndex),
+          };
+          editorStage.setPointerCapture(e.pointerId);
+          return;
+        }
+
+        // 2) Clicking/dragging an existing region?
+        const regionGroup = e.target?.closest?.("[data-region-id]");
+        if (regionGroup && state.tool !== "polygon") {
+          const id = regionGroup.dataset.regionId;
+          state.selectedId = id;
+          renderRegionList();
+          renderRegionForm();
+          renderEditorSvg();
+          const reg = state.regions.find((r) => r.id === id);
+          if (reg && reg.shape === "circle") {
+            e.preventDefault();
+            state.dragging = { type: "circle", regionId: id };
+            editorStage.setPointerCapture(e.pointerId);
+          }
+          return;
+        }
+
+        // 3) Adding a circle hotspot
+        if (state.tool === "circle") {
+          const id = `r_${Date.now()}`;
+          const color = COLORS[state.regions.length % COLORS.length];
+          state.regions.push({
+            id,
+            shape: "circle",
+            x: coords.nx,
+            y: coords.ny,
+            radius: 0.07,
+            title: `نقطة ${state.regions.length + 1}`,
+            material: "",
+            feel: "",
+            description: "",
+            color,
+          });
+          state.selectedId = id;
+          setDirty(true);
+          renderRegionList();
+          renderRegionForm();
+          renderEditorSvg();
+          renderJsonPreview();
+          fieldTitle.focus();
+          return;
+        }
+
+        // 4) Adding polygon vertex (or closing by clicking near first point)
+        if (state.tool === "polygon") {
+          if (state.draftPolygon.length >= 3) {
+            const first = state.draftPolygon[0];
+            const distPx = Math.hypot(
+              (coords.nx - first[0]) * coords.rect.width,
+              (coords.ny - first[1]) * coords.rect.height,
+            );
+            if (distPx <= 16) {
+              finishDraftPolygon();
+              return;
+            }
+          }
+          state.draftPolygon.push([coords.nx, coords.ny]);
+          updatePolygonControls();
+          renderEditorSvg();
+        }
+      });
+
+      editorStage.addEventListener("pointermove", (e) => {
+        const coords = getStageNormCoords(e, editorStage);
+        if (!coords) return;
+        cursorCoordText.textContent = `x: ${coords.nx.toFixed(3)}, y: ${coords.ny.toFixed(3)}`;
+
+        if (!state.dragging) return;
+        const reg = state.regions.find((r) => r.id === state.dragging.regionId);
+        if (!reg) return;
+
+        if (state.dragging.type === "circle") {
+          reg.x = coords.nx;
+          reg.y = coords.ny;
+        } else if (state.dragging.type === "vertex") {
+          reg.points[state.dragging.vertexIndex] = [coords.nx, coords.ny];
+        }
+        setDirty(true);
+        renderEditorSvg();
+        renderJsonPreview();
+      });
+
+      editorStage.addEventListener("pointerup", (e) => {
+        if (state.dragging) {
+          state.dragging = null;
+          try { editorStage.releasePointerCapture(e.pointerId); } catch {}
+        }
+      });
+
+      editorStage.addEventListener("dblclick", () => {
+        if (state.tool === "polygon" && state.draftPolygon.length >= 3) {
+          finishDraftPolygon();
+        }
+      });
+
+      // ─── Sidebar Region List & Form ───
+      function renderRegionList() {
+        regionCount.textContent = String(state.regions.length);
+        if (!state.regions.length) {
+          regionList.innerHTML = `<div style="font-size:12px;color:var(--muted);text-align:center;padding:12px;">لا توجد نقاط بعد</div>`;
+          return;
+        }
+        regionList.innerHTML = state.regions
+          .map((r, idx) => {
+            const icon = r.shape === "polygon" ? "⬟" : "⭕";
+            const active = r.id === state.selectedId ? "active" : "";
+            return `
+              <div class="region-item ${active}" data-select-region="${escapeHtml(r.id)}">
+                <div class="region-item-info">
+                  <span class="color-dot" style="background:${escapeHtml(r.color || "#38bdf8")}"></span>
+                  <div style="min-width:0;">
+                    <div class="region-item-title">${idx + 1}. ${escapeHtml(r.title || "بدون عنوان")}</div>
+                    <div class="region-item-sub">${icon} ${escapeHtml(r.material || r.feel || (r.shape === "polygon" ? `${r.points.length} نقاط` : "دائرة"))}</div>
+                  </div>
+                </div>
+              </div>
+            `;
+          })
+          .join("");
+
+        regionList.querySelectorAll("[data-select-region]").forEach((node) => {
+          node.addEventListener("click", () => {
+            state.selectedId = node.dataset.selectRegion;
+            renderRegionList();
+            renderRegionForm();
+            renderEditorSvg();
+          });
+        });
+      }
+
+      function renderRegionForm() {
+        const reg = state.regions.find((r) => r.id === state.selectedId);
+        if (!reg) {
+          noSelectionBox.classList.remove("hidden");
+          regionForm.classList.add("hidden");
+          return;
+        }
+        noSelectionBox.classList.add("hidden");
+        regionForm.classList.remove("hidden");
+
+        fieldTitle.value = reg.title || "";
+        fieldMaterial.value = reg.material || "";
+        fieldFeel.value = reg.feel || "";
+        fieldDescription.value = reg.description || "";
+
+        if (reg.shape === "circle") {
+          radiusFieldWrap.classList.remove("hidden");
+          fieldRadius.value = String(reg.radius ?? 0.07);
+          radiusValueLabel.textContent = Number(reg.radius ?? 0.07).toFixed(3);
+        } else {
+          radiusFieldWrap.classList.add("hidden");
+        }
+
+        colorSwatches.innerHTML = COLORS.map(
+          (c) => `<button type="button" class="swatch ${reg.color === c ? "active" : ""}" style="background:${c}" data-swatch="${c}"></button>`,
+        ).join("");
+        colorSwatches.querySelectorAll("[data-swatch]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            reg.color = btn.dataset.swatch;
+            setDirty(true);
+            renderRegionList();
+            renderRegionForm();
+            renderEditorSvg();
+            renderJsonPreview();
+          });
+        });
+      }
+
+      function bindFormInput(inputEl, prop, transform = (v) => v) {
+        inputEl.addEventListener("input", () => {
+          const reg = state.regions.find((r) => r.id === state.selectedId);
+          if (!reg) return;
+          reg[prop] = transform(inputEl.value);
+          if (prop === "radius") {
+            radiusValueLabel.textContent = Number(reg.radius).toFixed(3);
+          }
+          setDirty(true);
+          renderRegionList();
+          renderEditorSvg();
+          renderJsonPreview();
+        });
+      }
+
+      bindFormInput(fieldTitle, "title");
+      bindFormInput(fieldMaterial, "material");
+      bindFormInput(fieldFeel, "feel");
+      bindFormInput(fieldDescription, "description");
+      bindFormInput(fieldRadius, "radius", (v) => round4(Number(v)));
+
+      el("deleteRegionBtn").addEventListener("click", () => {
+        if (!state.selectedId) return;
+        state.regions = state.regions.filter((r) => r.id !== state.selectedId);
+        state.selectedId = state.regions[0]?.id || null;
+        setDirty(true);
+        renderRegionList();
+        renderRegionForm();
+        renderEditorSvg();
+        renderJsonPreview();
+      });
+
+      el("clearAllBtn").addEventListener("click", () => {
+        if (!state.regions.length) return;
+        if (!confirm("هل تريد مسح جميع النقاط والمناطق من هذه الصورة؟")) return;
+        state.regions = [];
+        state.selectedId = null;
+        state.draftPolygon = [];
+        setDirty(true);
+        updatePolygonControls();
+        renderRegionList();
+        renderRegionForm();
+        renderEditorSvg();
+        renderJsonPreview();
+      });
+
+      // ─── Live Touch Magnifier Preview (Storefront Simulation) ───
+      let previewRegions = [];
+
+      async function loadPublicPreviewJson() {
+        if (!state.currentImage) return;
+        previewRegions = [];
+        state.preview.activeRegionId = null;
+        renderLiveDescriptor(null);
+        previewUnsavedBanner.classList.toggle("hidden", !state.dirty);
+
+        // Fetch the EXACT public JSON endpoint that the web storefront will use!
+        try {
+          const res = await fetch(`${state.currentImage.jsonUrl}?_t=${Date.now()}`);
+          if (res.ok) {
+            const doc = await res.json();
+            previewRegions = Array.isArray(doc.regions) ? doc.regions : [];
+            previewSourceBadge.textContent = `✓ تم التحميل من ${state.currentImage.jsonUrl}`;
+            previewSourceBadge.className = "pill success";
+          } else {
+            previewRegions = [];
+            previewSourceBadge.textContent = "لم يُحفظ ملف JSON بعد — احفظ النقاط من المحرر أولاً";
+            previewSourceBadge.className = "pill warning";
+          }
+        } catch {
+          previewRegions = [];
+          previewSourceBadge.textContent = "تعذر تحميل ملف JSON";
+          previewSourceBadge.className = "pill warning";
+        }
+
+        renderPreviewHints();
+        renderPreviewChips();
+      }
+
+      function renderPreviewHints() {
+        const show = el("showHintsChk").checked;
+        previewHintsLayer.innerHTML = "";
+        if (!show || !previewRegions.length) return;
+
+        previewHintsLayer.innerHTML = previewRegions
+          .map((r) => {
+            const [cx, cy] = regionCenter(r);
+            const color = r.color || "#38bdf8";
+            return `<span class="hint-dot" style="left:${cx * 100}%;top:${cy * 100}%;background:${color};color:${color};"></span>`;
+          })
+          .join("");
+      }
+
+      function renderPreviewChips() {
+        previewRegionCount.textContent = String(previewRegions.length);
+        if (!previewRegions.length) {
+          previewChips.innerHTML = `<span style="font-size:12px;color:var(--muted);">لا توجد واصفات محفوظة في ملف JSON لهذه الصورة بعد.</span>`;
+          return;
+        }
+        previewChips.innerHTML = previewRegions
+          .map(
+            (r) => `
+            <button type="button" class="region-chip ${state.preview.activeRegionId === r.id ? "active" : ""}" data-chip-id="${escapeHtml(r.id)}">
+              <span class="color-dot" style="background:${escapeHtml(r.color || "#38bdf8")};width:9px;height:9px;"></span>
+              <span>${escapeHtml(r.title || "جزء بدون عنوان")}</span>
+            </button>
+          `,
+          )
+          .join("");
+
+        previewChips.querySelectorAll("[data-chip-id]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            const reg = previewRegions.find((x) => x.id === btn.dataset.chipId);
+            if (!reg) return;
+            const [cx, cy] = regionCenter(reg);
+            const rect = previewStage.getBoundingClientRect();
+            if (rect.width && rect.height) {
+              updateMagnifierAt(cx * rect.width, cy * rect.height, rect, false);
+              renderLiveDescriptor(reg);
+            }
+          });
+        });
+      }
+
+      function renderLiveDescriptor(region) {
+        const prevId = state.preview.activeRegionId;
+        const nextId = region ? region.id : null;
+        if (prevId !== nextId) {
+          state.preview.activeRegionId = nextId;
+          if (nextId && el("hapticChk").checked && navigator.vibrate) {
+            try { navigator.vibrate(12); } catch {}
+          }
+          previewChips.querySelectorAll("[data-chip-id]").forEach((btn) => {
+            btn.classList.toggle("active", btn.dataset.chipId === nextId);
+          });
+        }
+
+        if (!region) {
+          liveDescriptorCard.classList.remove("matched");
+          liveIdleState.classList.remove("hidden");
+          liveMatchedState.classList.add("hidden");
+          return;
+        }
+
+        liveDescriptorCard.classList.add("matched");
+        liveIdleState.classList.add("hidden");
+        liveMatchedState.classList.remove("hidden");
+
+        liveDot.style.background = region.color || "#38bdf8";
+        liveTitle.textContent = region.title || "جزء من المنتج";
+
+        if (region.material) {
+          liveMaterial.textContent = `🧵 ${region.material}`;
+          liveMaterial.classList.remove("hidden");
+        } else {
+          liveMaterial.classList.add("hidden");
+        }
+
+        if (region.feel) {
+          liveFeel.textContent = `✋ ${region.feel}`;
+          liveFeel.classList.remove("hidden");
+        } else {
+          liveFeel.classList.add("hidden");
+        }
+
+        liveDescription.textContent = region.description || "لا يوجد وصف إضافي لهذا الجزء.";
+      }
+
+      function updateMagnifierAt(localX, localY, rect, isTouch) {
+        const x = Math.min(rect.width, Math.max(0, localX));
+        const y = Math.min(rect.height, Math.max(0, localY));
+        const zoom = state.preview.zoom;
+        const loupeSize = 180;
+        const half = loupeSize / 2;
+
+        // Show crosshair at exact touch/focus point
+        touchCrosshair.style.display = "block";
+        touchCrosshair.style.left = `${x}px`;
+        touchCrosshair.style.top = `${y}px`;
+
+        // Lift loupe above finger on touchscreens so finger never covers it!
+        const offsetY = isTouch ? -95 : 0;
+        let loupeLeft = x - half;
+        let loupeTop = y - half + offsetY;
+        // Keep loupe within stage horizontally and prevent going completely off-top
+        loupeLeft = Math.min(rect.width - half * 0.5, Math.max(-half * 0.5, loupeLeft));
+        if (isTouch && loupeTop < -half * 0.6) {
+          loupeTop = y + 32; // flip below finger near top edge
+        }
+
+        magnifierLoupe.style.display = "block";
+        magnifierLoupe.style.backgroundImage = `url("${state.currentImage.imageUrl}")`;
+        magnifierLoupe.style.backgroundSize = `${rect.width * zoom}px ${rect.height * zoom}px`;
+        magnifierLoupe.style.backgroundPosition = `${half - x * zoom}px ${half - y * zoom}px`;
+        magnifierLoupe.style.transform = `translate3d(${loupeLeft}px, ${loupeTop}px, 0)`;
+        loupeZoomTag.textContent = `${zoom}x`;
+
+        const nx = x / rect.width;
+        const ny = y / rect.height;
+        const hit = findHitRegion(nx, ny, previewRegions, rect.width, rect.height);
+        renderLiveDescriptor(hit);
+      }
+
+      function hideMagnifier() {
+        previewStage.classList.remove("inspecting");
+        magnifierLoupe.style.display = "none";
+        touchCrosshair.style.display = "none";
+      }
+
+      let previewPointerActive = false;
+
+      previewStage.addEventListener("pointerdown", (e) => {
+        previewPointerActive = true;
+        previewStage.classList.add("inspecting");
+        const rect = previewStage.getBoundingClientRect();
+        updateMagnifierAt(e.clientX - rect.left, e.clientY - rect.top, rect, e.pointerType === "touch");
+        try { previewStage.setPointerCapture(e.pointerId); } catch {}
+      });
+
+      previewStage.addEventListener("pointermove", (e) => {
+        // Mouse works on hover; touch works while dragging
+        if (e.pointerType === "touch" && !previewPointerActive) return;
+        previewStage.classList.add("inspecting");
+        const rect = previewStage.getBoundingClientRect();
+        updateMagnifierAt(e.clientX - rect.left, e.clientY - rect.top, rect, e.pointerType === "touch");
+      });
+
+      previewStage.addEventListener("pointerup", (e) => {
+        previewPointerActive = false;
+        if (e.pointerType === "touch") {
+          hideMagnifier();
+        }
+        try { previewStage.releasePointerCapture(e.pointerId); } catch {}
+      });
+
+      previewStage.addEventListener("pointerleave", (e) => {
+        if (e.pointerType !== "touch") {
+          hideMagnifier();
+        }
+      });
+
+      // ─── Wire UI Controls ───
+      let searchDebounce = null;
+      searchInput.addEventListener("input", () => {
+        clearTimeout(searchDebounce);
+        searchDebounce = setTimeout(() => {
+          state.gallery.q = searchInput.value.trim();
+          state.gallery.page = 1;
+          loadGallery();
+        }, 260);
+      });
+
+      folderSelect.addEventListener("change", () => {
+        state.gallery.folder = folderSelect.value;
+        state.gallery.page = 1;
+        loadGallery();
+      });
+
+      statusSelect.addEventListener("change", () => {
+        state.gallery.status = statusSelect.value;
+        state.gallery.page = 1;
+        loadGallery();
+      });
+
+      limitSelect.addEventListener("change", () => {
+        state.gallery.limit = Number(limitSelect.value) || 24;
+        state.gallery.page = 1;
+        loadGallery();
+      });
+
+      refreshBtn.addEventListener("click", () => loadGallery(true));
+
+      backToGalleryBtn.addEventListener("click", () => {
+        if (state.dirty && !confirm("لديك تعديلات غير محفوظة. هل تريد الرجوع بدون حفظ؟")) {
+          return;
+        }
+        state.view = "gallery";
+        workspaceView.classList.add("hidden");
+        backToGalleryBtn.classList.add("hidden");
+        galleryView.classList.remove("hidden");
+        loadGallery();
+      });
+
+      document.querySelectorAll(".mode-tab").forEach((btn) => {
+        btn.addEventListener("click", () => switchTab(btn.dataset.tab));
+      });
+
+      document.querySelectorAll("[data-tool]").forEach((btn) => {
+        btn.addEventListener("click", () => setTool(btn.dataset.tool));
+      });
+
+      el("polyUndoBtn").addEventListener("click", () => {
+        state.draftPolygon.pop();
+        updatePolygonControls();
+        renderEditorSvg();
+      });
+      el("polyFinishBtn").addEventListener("click", finishDraftPolygon);
+      el("polyCancelBtn").addEventListener("click", () => {
+        state.draftPolygon = [];
+        updatePolygonControls();
+        renderEditorSvg();
+      });
+
+      el("samAcceptBtn").addEventListener("click", acceptSamCandidate);
+      el("samResetBtn").addEventListener("click", resetSamDraft);
+
+      window.addEventListener("keydown", (e) => {
+        if (state.view !== "workspace" || state.tab !== "editor" || state.tool !== "sam") return;
+        const tag = (document.activeElement?.tagName || "").toLowerCase();
+        if (tag === "input" || tag === "textarea") return;
+        if (e.key === "Enter" && state.sam.candidates.length > 0) {
+          e.preventDefault();
+          acceptSamCandidate();
+        } else if (e.key === "Escape" && state.sam.prompts.length > 0) {
+          e.preventDefault();
+          resetSamDraft();
+        }
+      });
+
+      el("saveBtn").addEventListener("click", saveDescriptors);
+      el("saveBtnSide").addEventListener("click", saveDescriptors);
+      el("saveBtnJsonTab").addEventListener("click", saveDescriptors);
+      el("saveAndReloadPreviewBtn").addEventListener("click", saveDescriptors);
+
+      el("copyJsonBtn").addEventListener("click", async () => {
+        try {
+          await navigator.clipboard.writeText(jsonPreviewPre.textContent);
+          showToast("تم نسخ JSON إلى الحافظة", "success");
+        } catch {
+          showToast("تعذر النسخ التلقائي", "error");
+        }
+      });
+
+      document.querySelectorAll(".zoom-btn").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          state.preview.zoom = Number(btn.dataset.zoom) || 2.5;
+          document.querySelectorAll(".zoom-btn").forEach((b) => b.classList.toggle("active", b === btn));
+          loupeZoomTag.textContent = `${state.preview.zoom}x`;
+        });
+      });
+
+      el("showHintsChk").addEventListener("change", renderPreviewHints);
+      el("touchLockChk").addEventListener("change", (e) => {
+        previewStage.classList.toggle("touch-locked", e.target.checked);
+      });
+
+      editorImg.addEventListener("load", renderEditorSvg);
+      window.addEventListener("resize", () => {
+        if (state.view === "workspace" && state.tab === "editor") {
+          renderEditorSvg();
+        }
+      });
+
+      // Initial load
+      loadGallery();
+    })();
+  </script>
+</body>
+</html>

@@ -7,6 +7,7 @@
     "test": "node --test --test-force-exit \"src/**/*.test.js\"",
     "start": "cross-env NODE_ENV=production node src/index.js",
     "dev": "cross-env NODE_ENV=development node --watch src/index.js",
+    "dev:server-env": "cross-env DOTENV_CONFIG_PATH=.env.server NODE_ENV=production RATE_LIMIT_STORE=memory node --watch src/index.js",
     "migrate": "node src/scripts/migrate-cloudinary.js",
     "migrate:dry": "node src/scripts/migrate-cloudinary.js --dry-run",
     "migrate:full": "node src/scripts/migrate-cloudinary.js --limit 0",

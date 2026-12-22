@@ -7,6 +7,7 @@ const { authHook } = require("./middleware/auth");
 const { registerMetrics } = require("./middleware/metrics");
 const { registerRequestLogging } = require("./middleware/requestLogging");
 const labUploadRoutes = require("./api/labUpload");
+const hotspotRoutes = require("./api/hotspots");
 const uploadRoutes = require("./api/upload");
 const transformRoutes = require("./api/transform");
 const filesRoutes = require("./api/files");
@@ -221,6 +222,8 @@ function buildApp(opts = {}) {
   app.register(uploadRoutes);
   // Open upload of the AI lab (no key); see src/api/labUpload.js.
   app.register(labUploadRoutes);
+  // Product touch-magnifier hotspots MVP (no key for testing); see src/api/hotspots.js.
+  app.register(hotspotRoutes);
   app.register(transformRoutes);
   app.register(filesRoutes);
   // Ticket-authorized family. Ships beside the routes above; the static key is
