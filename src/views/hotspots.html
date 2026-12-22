@@ -857,6 +857,81 @@
       background: linear-gradient(90deg, var(--primary), #818cf8);
       transition: width 0.2s ease;
     }
+
+    /* 4-language tabs & badges */
+    .lang-tabs {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 6px;
+      margin-bottom: 12px;
+      background: var(--bg);
+      padding: 4px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+    }
+
+    .lang-tab {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+      padding: 7px 4px;
+      border-radius: 8px;
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--muted);
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+      transition: 0.12s ease;
+    }
+
+    .lang-tab:hover {
+      color: var(--text);
+      background: rgba(255, 255, 255, 0.04);
+    }
+
+    .lang-tab.active {
+      background: var(--surface-2);
+      border-color: var(--primary);
+      color: #7dd3fc;
+    }
+
+    .lang-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 999px;
+      background: #475569;
+      flex-shrink: 0;
+    }
+
+    .lang-dot.filled {
+      background: var(--success);
+      box-shadow: 0 0 6px rgba(34, 197, 94, 0.7);
+    }
+
+    .lang-badges {
+      display: inline-flex;
+      gap: 3px;
+      flex-shrink: 0;
+      direction: ltr;
+    }
+
+    .lang-mini {
+      font-size: 9px;
+      font-weight: 700;
+      padding: 1px 4px;
+      border-radius: 4px;
+      border: 1px solid var(--border);
+      color: #475569;
+      text-transform: uppercase;
+    }
+
+    .lang-mini.filled {
+      border-color: rgba(34, 197, 94, 0.45);
+      background: rgba(34, 197, 94, 0.14);
+      color: #86efac;
+    }
   </style>
 </head>
 <body>
@@ -984,20 +1059,21 @@
           </div>
 
           <div id="regionForm" class="hidden">
+            <div class="lang-tabs" id="editorLangTabs"></div>
             <div class="field">
-              <label>عنوان الجزء (مثال: الياقة، النعل، الخامة)</label>
+              <label id="labelTitle">عنوان الجزء (العربية)</label>
               <input type="text" id="fieldTitle" class="input" placeholder="مثال: الخامة الخارجية" />
             </div>
             <div class="field">
-              <label>الخامة / المواصفة</label>
+              <label id="labelMaterial">الخامة / المواصفة</label>
               <input type="text" id="fieldMaterial" class="input" placeholder="مثال: جلد طبيعي 100% أو قطن مصري" />
             </div>
             <div class="field">
-              <label>إحساس الملمس (Tag)</label>
+              <label id="labelFeel">إحساس الملمس (Tag)</label>
               <input type="text" id="fieldFeel" class="input" placeholder="مثال: ناعم ومسامي، مرن ومتين" />
             </div>
             <div class="field">
-              <label>وصف تفصيلي يظهر للمستخدم</label>
+              <label id="labelDescription">وصف تفصيلي يظهر للمستخدم</label>
               <textarea id="fieldDescription" class="textarea" placeholder="اشرح ميزة هذا الجزء من المنتج..."></textarea>
             </div>
             <div class="field hidden" id="radiusFieldWrap">
@@ -1023,6 +1099,13 @@
       <div id="previewTab" class="preview-layout hidden">
         <div class="panel">
           <div class="toolbar">
+            <div class="tool-group">
+              <span style="font-size:12px;color:var(--muted);">اللغة:</span>
+              <button class="btn btn-sm preview-lang-btn active" data-plang="ar">AR</button>
+              <button class="btn btn-sm preview-lang-btn" data-plang="en">EN</button>
+              <button class="btn btn-sm preview-lang-btn" data-plang="tr">TR</button>
+              <button class="btn btn-sm preview-lang-btn" data-plang="ku">KU</button>
+            </div>
             <div class="tool-group">
               <span style="font-size:12px;color:var(--muted);">التكبير:</span>
               <button class="btn btn-sm zoom-btn" data-zoom="2">2x</button>
@@ -1122,10 +1205,124 @@
   <script>
     (function () {
       const COLORS = ["#38bdf8", "#22c55e", "#f59e0b", "#ec4899", "#a855f7", "#ef4444"];
+      const LANGS = [
+        {
+          code: "ar",
+          short: "AR",
+          label: "العربية",
+          rtl: true,
+          placeholders: {
+            title: "مثال: الخامة الخارجية أو النعل",
+            material: "مثال: قطن مصري 100% أو جلد طبيعي",
+            feel: "مثال: ناعم ومسامي، مرن ومتين",
+            description: "اشرح ميزة هذا الجزء من المنتج بالعربية...",
+          },
+        },
+        {
+          code: "en",
+          short: "EN",
+          label: "English",
+          rtl: false,
+          placeholders: {
+            title: "e.g. Outer Fabric or Sole",
+            material: "e.g. 100% Egyptian Cotton",
+            feel: "e.g. Soft & Breathable",
+            description: "Describe this part's tactile detail in English...",
+          },
+        },
+        {
+          code: "tr",
+          short: "TR",
+          label: "Türkçe",
+          rtl: false,
+          placeholders: {
+            title: "Örn: Dış Kumaş veya Taban",
+            material: "Örn: %100 Mısır Pamuğu",
+            feel: "Örn: Yumuşak ve Nefes Alabilir",
+            description: "Bu parçanın dokusunu Türkçe açıklayın...",
+          },
+        },
+        {
+          code: "ku",
+          short: "KU",
+          label: "کوردی",
+          rtl: true,
+          placeholders: {
+            title: "نموونە: قوماشی دەرەوە یان بنێ پێڵاو",
+            material: "نموونە: ١٠٠٪ لۆکەی سروشتی",
+            feel: "نموونە: نەرم و هەواگۆڕکێ",
+            description: "تایبەتمەندیی ئەم بەشەی بەرهەمەکە بە کوردی بنووسە...",
+          },
+        },
+      ];
+      const LANG_CODES = ["en", "ar", "tr", "ku"];
+
+      function createEmptyI18n() {
+        return {
+          en: { title: "", material: "", feel: "", description: "" },
+          ar: { title: "", material: "", feel: "", description: "" },
+          tr: { title: "", material: "", feel: "", description: "" },
+          ku: { title: "", material: "", feel: "", description: "" },
+        };
+      }
+
+      function ensureRegionI18n(reg) {
+        if (!reg.i18n || typeof reg.i18n !== "object") {
+          const i18n = createEmptyI18n();
+          const legacy = {
+            title: reg.title || "",
+            material: reg.material || "",
+            feel: reg.feel || "",
+            description: reg.description || "",
+          };
+          const combined = `${legacy.title} ${legacy.material} ${legacy.feel} ${legacy.description}`;
+          if (combined.trim()) {
+            const target = /[\u0600-\u06FF]/.test(combined) ? "ar" : "en";
+            i18n[target] = legacy;
+          }
+          reg.i18n = i18n;
+          delete reg.title;
+          delete reg.material;
+          delete reg.feel;
+          delete reg.description;
+        }
+        for (const code of LANG_CODES) {
+          if (!reg.i18n[code] || typeof reg.i18n[code] !== "object") {
+            reg.i18n[code] = { title: "", material: "", feel: "", description: "" };
+          }
+        }
+        return reg.i18n;
+      }
+
+      function isLangFilled(entry) {
+        return Boolean(
+          entry &&
+            (String(entry.title || "").trim() ||
+              String(entry.material || "").trim() ||
+              String(entry.feel || "").trim() ||
+              String(entry.description || "").trim()),
+        );
+      }
+
+      function resolveRegionLang(reg, preferredLang) {
+        const i18n = ensureRegionI18n(reg);
+        const order = [preferredLang, "en", "ar", "tr", "ku"];
+        for (const code of order) {
+          if (isLangFilled(i18n[code])) {
+            return { lang: code, entry: i18n[code], isFallback: code !== preferredLang };
+          }
+        }
+        return {
+          lang: preferredLang,
+          entry: i18n[preferredLang] || { title: "", material: "", feel: "", description: "" },
+          isFallback: false,
+        };
+      }
 
       const state = {
         view: "gallery", // gallery | workspace
         tab: "editor",   // editor | preview | json
+        editorLang: "ar",
         gallery: {
           page: 1,
           limit: 24,
@@ -1159,6 +1356,7 @@
         savedJsonExists: false,
         preview: {
           zoom: 2.5,
+          lang: "ar",
           activeRegionId: null,
         },
       };
@@ -1205,6 +1403,8 @@
       const regionList = el("regionList");
       const noSelectionBox = el("noSelectionBox");
       const regionForm = el("regionForm");
+      const editorLangTabs = el("editorLangTabs");
+      const labelTitle = el("labelTitle");
       const fieldTitle = el("fieldTitle");
       const fieldMaterial = el("fieldMaterial");
       const fieldFeel = el("fieldFeel");
@@ -1542,8 +1742,9 @@
           if (!res.ok) throw new Error(`HTTP ${res.status}`);
           const payload = await res.json();
           state.savedJsonExists = Boolean(payload.exists);
-          state.savedJsonDoc = payload.data || { version: 1, image: item.path, regions: [] };
+          state.savedJsonDoc = payload.data || { version: 2, image: item.path, languages: LANG_CODES, regions: [] };
           state.regions = JSON.parse(JSON.stringify(state.savedJsonDoc.regions || []));
+          state.regions.forEach(ensureRegionI18n);
           if (state.regions.length > 0) {
             state.selectedId = state.regions[0].id;
           }
@@ -1581,10 +1782,14 @@
 
       function buildCurrentJsonDoc() {
         return {
-          version: 1,
+          version: 2,
           image: state.currentImage ? state.currentImage.path : "",
+          languages: [...LANG_CODES],
           updatedAt: new Date().toISOString(),
-          regions: state.regions,
+          regions: state.regions.map((r) => {
+            ensureRegionI18n(r);
+            return r;
+          }),
         };
       }
 
@@ -1740,15 +1945,17 @@
         if (!cand || !cand.points || cand.points.length < 3) return;
         const id = `r_${Date.now()}`;
         const color = COLORS[state.regions.length % COLORS.length];
+        const i18n = createEmptyI18n();
+        i18n[state.editorLang].title =
+          state.editorLang === "ar"
+            ? `جزء ${state.regions.length + 1}`
+            : `Part ${state.regions.length + 1}`;
         state.regions.push({
           id,
           shape: "polygon",
           points: cand.points,
-          title: `جزء ${state.regions.length + 1}`,
-          material: "",
-          feel: "",
-          description: "",
           color,
+          i18n,
         });
         state.selectedId = id;
         setDirty(true);
@@ -1801,15 +2008,17 @@
         }
         const id = `r_${Date.now()}`;
         const color = COLORS[state.regions.length % COLORS.length];
+        const i18n = createEmptyI18n();
+        i18n[state.editorLang].title =
+          state.editorLang === "ar"
+            ? `منطقة ${state.regions.length + 1}`
+            : `Region ${state.regions.length + 1}`;
         state.regions.push({
           id,
           shape: "polygon",
           points: state.draftPolygon.map((p) => [clamp01(p[0]), clamp01(p[1])]),
-          title: `منطقة ${state.regions.length + 1}`,
-          material: "",
-          feel: "",
-          description: "",
           color,
+          i18n,
         });
         state.draftPolygon = [];
         state.selectedId = id;
@@ -1980,17 +2189,19 @@
         if (state.tool === "circle") {
           const id = `r_${Date.now()}`;
           const color = COLORS[state.regions.length % COLORS.length];
+          const i18n = createEmptyI18n();
+          i18n[state.editorLang].title =
+            state.editorLang === "ar"
+              ? `نقطة ${state.regions.length + 1}`
+              : `Point ${state.regions.length + 1}`;
           state.regions.push({
             id,
             shape: "circle",
             x: coords.nx,
             y: coords.ny,
             radius: 0.07,
-            title: `نقطة ${state.regions.length + 1}`,
-            material: "",
-            feel: "",
-            description: "",
             color,
+            i18n,
           });
           state.selectedId = id;
           setDirty(true);
@@ -2054,7 +2265,7 @@
         }
       });
 
-      // ─── Sidebar Region List & Form ───
+      // ─── Sidebar Region List & 4-Language Form ───
       function renderRegionList() {
         regionCount.textContent = String(state.regions.length);
         if (!state.regions.length) {
@@ -2063,17 +2274,23 @@
         }
         regionList.innerHTML = state.regions
           .map((r, idx) => {
+            const i18n = ensureRegionI18n(r);
+            const resolved = resolveRegionLang(r, state.editorLang).entry;
             const icon = r.shape === "polygon" ? "⬟" : "⭕";
             const active = r.id === state.selectedId ? "active" : "";
+            const langBadges = LANGS.map(
+              (l) => `<span class="lang-mini ${isLangFilled(i18n[l.code]) ? "filled" : ""}">${l.short}</span>`,
+            ).join("");
             return `
               <div class="region-item ${active}" data-select-region="${escapeHtml(r.id)}">
                 <div class="region-item-info">
                   <span class="color-dot" style="background:${escapeHtml(r.color || "#38bdf8")}"></span>
                   <div style="min-width:0;">
-                    <div class="region-item-title">${idx + 1}. ${escapeHtml(r.title || "بدون عنوان")}</div>
-                    <div class="region-item-sub">${icon} ${escapeHtml(r.material || r.feel || (r.shape === "polygon" ? `${r.points.length} نقاط` : "دائرة"))}</div>
+                    <div class="region-item-title">${idx + 1}. ${escapeHtml(resolved.title || "بدون عنوان")}</div>
+                    <div class="region-item-sub">${icon} ${escapeHtml(resolved.material || resolved.feel || (r.shape === "polygon" ? `${r.points.length} نقاط` : "دائرة"))}</div>
                   </div>
                 </div>
+                <div class="lang-badges">${langBadges}</div>
               </div>
             `;
           })
@@ -2099,10 +2316,43 @@
         noSelectionBox.classList.add("hidden");
         regionForm.classList.remove("hidden");
 
-        fieldTitle.value = reg.title || "";
-        fieldMaterial.value = reg.material || "";
-        fieldFeel.value = reg.feel || "";
-        fieldDescription.value = reg.description || "";
+        const i18n = ensureRegionI18n(reg);
+        const langMeta = LANGS.find((l) => l.code === state.editorLang) || LANGS[0];
+        const entry = i18n[langMeta.code];
+
+        // Render 4-language tabs with completion dots
+        editorLangTabs.innerHTML = LANGS.map(
+          (l) => `
+            <button type="button" class="lang-tab ${l.code === state.editorLang ? "active" : ""}" data-elang="${l.code}" title="${l.label}">
+              <span class="lang-dot ${isLangFilled(i18n[l.code]) ? "filled" : ""}"></span>
+              <span>${l.short}</span>
+            </button>
+          `,
+        ).join("");
+        editorLangTabs.querySelectorAll("[data-elang]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            state.editorLang = btn.dataset.elang;
+            renderRegionList();
+            renderRegionForm();
+          });
+        });
+
+        const dir = langMeta.rtl ? "rtl" : "ltr";
+        labelTitle.textContent = `عنوان الجزء (${langMeta.label})`;
+        fieldTitle.dir = dir;
+        fieldMaterial.dir = dir;
+        fieldFeel.dir = dir;
+        fieldDescription.dir = dir;
+
+        fieldTitle.placeholder = langMeta.placeholders.title;
+        fieldMaterial.placeholder = langMeta.placeholders.material;
+        fieldFeel.placeholder = langMeta.placeholders.feel;
+        fieldDescription.placeholder = langMeta.placeholders.description;
+
+        fieldTitle.value = entry.title || "";
+        fieldMaterial.value = entry.material || "";
+        fieldFeel.value = entry.feel || "";
+        fieldDescription.value = entry.description || "";
 
         if (reg.shape === "circle") {
           radiusFieldWrap.classList.remove("hidden");
@@ -2127,26 +2377,35 @@
         });
       }
 
-      function bindFormInput(inputEl, prop, transform = (v) => v) {
+      function bindI18nInput(inputEl, prop) {
         inputEl.addEventListener("input", () => {
           const reg = state.regions.find((r) => r.id === state.selectedId);
           if (!reg) return;
-          reg[prop] = transform(inputEl.value);
-          if (prop === "radius") {
-            radiusValueLabel.textContent = Number(reg.radius).toFixed(3);
-          }
+          const i18n = ensureRegionI18n(reg);
+          i18n[state.editorLang][prop] = inputEl.value;
           setDirty(true);
           renderRegionList();
-          renderEditorSvg();
+          // Update completion dot in active lang tab
+          const dot = editorLangTabs.querySelector(`[data-elang="${state.editorLang}"] .lang-dot`);
+          if (dot) dot.classList.toggle("filled", isLangFilled(i18n[state.editorLang]));
           renderJsonPreview();
         });
       }
 
-      bindFormInput(fieldTitle, "title");
-      bindFormInput(fieldMaterial, "material");
-      bindFormInput(fieldFeel, "feel");
-      bindFormInput(fieldDescription, "description");
-      bindFormInput(fieldRadius, "radius", (v) => round4(Number(v)));
+      bindI18nInput(fieldTitle, "title");
+      bindI18nInput(fieldMaterial, "material");
+      bindI18nInput(fieldFeel, "feel");
+      bindI18nInput(fieldDescription, "description");
+
+      fieldRadius.addEventListener("input", () => {
+        const reg = state.regions.find((r) => r.id === state.selectedId);
+        if (!reg) return;
+        reg.radius = round4(Number(fieldRadius.value));
+        radiusValueLabel.textContent = Number(reg.radius).toFixed(3);
+        setDirty(true);
+        renderEditorSvg();
+        renderJsonPreview();
+      });
 
       el("deleteRegionBtn").addEventListener("click", () => {
         if (!state.selectedId) return;
@@ -2189,6 +2448,7 @@
           if (res.ok) {
             const doc = await res.json();
             previewRegions = Array.isArray(doc.regions) ? doc.regions : [];
+            previewRegions.forEach(ensureRegionI18n);
             previewSourceBadge.textContent = `✓ تم التحميل من ${state.currentImage.jsonUrl}`;
             previewSourceBadge.className = "pill success";
           } else {
@@ -2227,14 +2487,15 @@
           return;
         }
         previewChips.innerHTML = previewRegions
-          .map(
-            (r) => `
-            <button type="button" class="region-chip ${state.preview.activeRegionId === r.id ? "active" : ""}" data-chip-id="${escapeHtml(r.id)}">
-              <span class="color-dot" style="background:${escapeHtml(r.color || "#38bdf8")};width:9px;height:9px;"></span>
-              <span>${escapeHtml(r.title || "جزء بدون عنوان")}</span>
-            </button>
-          `,
-          )
+          .map((r) => {
+            const resolved = resolveRegionLang(r, state.preview.lang).entry;
+            return `
+              <button type="button" class="region-chip ${state.preview.activeRegionId === r.id ? "active" : ""}" data-chip-id="${escapeHtml(r.id)}">
+                <span class="color-dot" style="background:${escapeHtml(r.color || "#38bdf8")};width:9px;height:9px;"></span>
+                <span>${escapeHtml(resolved.title || "جزء بدون عنوان")}</span>
+              </button>
+            `;
+          })
           .join("");
 
         previewChips.querySelectorAll("[data-chip-id]").forEach((btn) => {
@@ -2271,28 +2532,33 @@
           return;
         }
 
+        const resolved = resolveRegionLang(region, state.preview.lang);
+        const text = resolved.entry;
+        const langMeta = LANGS.find((l) => l.code === resolved.lang) || LANGS[0];
+        liveDescriptorCard.dir = langMeta.rtl ? "rtl" : "ltr";
+
         liveDescriptorCard.classList.add("matched");
         liveIdleState.classList.add("hidden");
         liveMatchedState.classList.remove("hidden");
 
         liveDot.style.background = region.color || "#38bdf8";
-        liveTitle.textContent = region.title || "جزء من المنتج";
+        liveTitle.textContent = text.title || (langMeta.rtl ? "جزء من المنتج" : "Product Part");
 
-        if (region.material) {
-          liveMaterial.textContent = `🧵 ${region.material}`;
+        if (text.material) {
+          liveMaterial.textContent = `🧵 ${text.material}`;
           liveMaterial.classList.remove("hidden");
         } else {
           liveMaterial.classList.add("hidden");
         }
 
-        if (region.feel) {
-          liveFeel.textContent = `✋ ${region.feel}`;
+        if (text.feel) {
+          liveFeel.textContent = `✋ ${text.feel}`;
           liveFeel.classList.remove("hidden");
         } else {
           liveFeel.classList.add("hidden");
         }
 
-        liveDescription.textContent = region.description || "لا يوجد وصف إضافي لهذا الجزء.";
+        liveDescription.textContent = text.description || "";
       }
 
       function updateMagnifierAt(localX, localY, rect, isTouch) {
@@ -2465,6 +2731,16 @@
           state.preview.zoom = Number(btn.dataset.zoom) || 2.5;
           document.querySelectorAll(".zoom-btn").forEach((b) => b.classList.toggle("active", b === btn));
           loupeZoomTag.textContent = `${state.preview.zoom}x`;
+        });
+      });
+
+      document.querySelectorAll(".preview-lang-btn").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          state.preview.lang = btn.dataset.plang || "ar";
+          document.querySelectorAll(".preview-lang-btn").forEach((b) => b.classList.toggle("active", b === btn));
+          renderPreviewChips();
+          const activeReg = previewRegions.find((x) => x.id === state.preview.activeRegionId) || null;
+          renderLiveDescriptor(activeReg);
         });
       });
 

@@ -7,6 +7,7 @@ const ORIGINALS_PREFIX = "originals/";
 const CHAT_SEGMENT = "chat";
 const INDEX_TTL_MS = 10 * 60_000;
 const MAX_REGIONS = 100;
+const SUPPORTED_LANGUAGES = ["en", "ar", "tr", "ku"];
 
 const IMAGE_EXTENSIONS = new Set([
   "jpg",
@@ -111,8 +112,94 @@ function cleanColor(value) {
   return "#38bdf8";
 }
 
+function emptyLangEntry() {
+  return {
+    title: "",
+    material: "",
+    feel: "",
+    description: "",
+  };
+}
+
+function normalizeLangEntry(raw) {
+  if (!raw || typeof raw !== "object") return emptyLangEntry();
+  return {
+    title: cleanText(raw.title, 120),
+    material: cleanText(raw.material, 160),
+    feel: cleanText(raw.feel, 80),
+    description: cleanText(raw.description, 1000),
+  };
+}
+
+function detectLegacyLang(entry) {
+  const combined = `${entry.title} ${entry.material} ${entry.feel} ${entry.description}`;
+  return /[\u0600-\u06FF]/.test(combined) ? "ar" : "en";
+}
+
+function normalizeRegionI18n(raw) {
+  const i18n = {};
+  const hasExplicitI18n = raw && typeof raw.i18n === "object" && raw.i18n !== null;
+
+  for (const lang of SUPPORTED_LANGUAGES) {
+    i18n[lang] = hasExplicitI18n
+      ? normalizeLangEntry(raw.i18n[lang])
+      : emptyLangEntry();
+  }
+
+  // Backward compatibility for v1 flat fields (title, material, feel, description).
+  if (!hasExplicitI18n) {
+    const legacy = normalizeLangEntry(raw);
+    const hasAny =
+      legacy.title || legacy.material || legacy.feel || legacy.description;
+    if (hasAny) {
+      i18n[detectLegacyLang(legacy)] = legacy;
+    }
+  }
+
+  return i18n;
+}
+
+/**
+ * Upgrade a stored JSON document (v1 or v2) to the normalized v2 shape so
+ * the editor always receives all 4 languages (`en`, `ar`, `tr`, `ku`).
+ */
+function upgradeDescriptorDoc(imagePath, rawDoc) {
+  const rawRegions = Array.isArray(rawDoc?.regions) ? rawDoc.regions : [];
+  const regions = rawRegions.map((raw, index) => {
+    const base = {
+      id: cleanText(raw?.id, 64) || `region_${index + 1}`,
+      shape: raw?.shape === "polygon" ? "polygon" : "circle",
+      color: cleanColor(raw?.color),
+      i18n: normalizeRegionI18n(raw),
+    };
+    if (base.shape === "circle") {
+      return {
+        ...base,
+        x: Number.isFinite(Number(raw?.x)) ? round4(Math.min(1, Math.max(0, Number(raw.x)))) : 0.5,
+        y: Number.isFinite(Number(raw?.y)) ? round4(Math.min(1, Math.max(0, Number(raw.y)))) : 0.5,
+        radius: Number.isFinite(Number(raw?.radius))
+          ? round4(Math.min(0.5, Math.max(0.01, Number(raw.radius))))
+          : 0.06,
+      };
+    }
+    return {
+      ...base,
+      points: Array.isArray(raw?.points) ? raw.points : [],
+    };
+  });
+
+  return {
+    version: 2,
+    image: rawDoc?.image || imagePath,
+    languages: [...SUPPORTED_LANGUAGES],
+    updatedAt: rawDoc?.updatedAt || null,
+    regions,
+  };
+}
+
 /**
  * Validate and normalize the JSON descriptor payload saved alongside an image.
+ * Always saves version 2 with all 4 supported languages (`en`, `ar`, `tr`, `ku`).
  */
 function normalizeDescriptorPayload(imagePath, body) {
   if (!body || typeof body !== "object") {
@@ -134,11 +221,8 @@ function normalizeDescriptorPayload(imagePath, body) {
 
     const shape = raw.shape === "polygon" ? "polygon" : "circle";
     const id = cleanText(raw.id, 64) || `region_${index + 1}`;
-    const title = cleanText(raw.title, 120);
-    const material = cleanText(raw.material, 160);
-    const feel = cleanText(raw.feel, 80);
-    const description = cleanText(raw.description, 1000);
     const color = cleanColor(raw.color);
+    const i18n = normalizeRegionI18n(raw);
 
     if (shape === "circle") {
       const x = clamp01(raw.x, `regions[${index}].x`);
@@ -154,11 +238,8 @@ function normalizeDescriptorPayload(imagePath, body) {
         x,
         y,
         radius,
-        title,
-        material,
-        feel,
-        description,
         color,
+        i18n,
       };
     }
 
@@ -185,17 +266,15 @@ function normalizeDescriptorPayload(imagePath, body) {
       id,
       shape: "polygon",
       points,
-      title,
-      material,
-      feel,
-      description,
       color,
+      i18n,
     };
   });
 
   return {
-    version: 1,
+    version: 2,
     image: imagePath,
+    languages: [...SUPPORTED_LANGUAGES],
     updatedAt: new Date().toISOString(),
     regions,
   };
@@ -427,7 +506,7 @@ async function getDescriptorsForImage(rawImagePath) {
       jsonPath,
       jsonUrl: `/hotspots/json/${encodePathSegments(jsonPath)}`,
       etag: obj.etag || null,
-      data: parsed,
+      data: upgradeDescriptorDoc(safeImagePath, parsed),
     };
   } catch (err) {
     if (isNotFoundError(err)) {
@@ -438,8 +517,9 @@ async function getDescriptorsForImage(rawImagePath) {
         jsonUrl: `/hotspots/json/${encodePathSegments(jsonPath)}`,
         etag: null,
         data: {
-          version: 1,
+          version: 2,
           image: safeImagePath,
+          languages: [...SUPPORTED_LANGUAGES],
           updatedAt: null,
           regions: [],
         },
@@ -508,11 +588,13 @@ async function getPublicJsonFile(rawJsonPath) {
 }
 
 module.exports = {
+  SUPPORTED_LANGUAGES,
   sanitizeRelativePath,
   isImagePath,
   isJsonPath,
   imagePathToJsonPath,
   normalizeDescriptorPayload,
+  upgradeDescriptorDoc,
   listProductImages,
   getDescriptorsForImage,
   saveDescriptorsForImage,

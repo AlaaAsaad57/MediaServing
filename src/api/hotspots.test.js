@@ -238,11 +238,25 @@ test("GET /hotspots/api/images lists product images with pagination, search, fol
   }
 });
 
-test("POST /hotspots/api/descriptors/* saves <same-name>.json and serves it publicly at /hotspots/json/*", async () => {
+test("POST /hotspots/api/descriptors/* saves v2 4-language JSON and upgrades legacy v1 files", async () => {
   seedBucket();
   clearIndexCache();
   const app = buildApp();
   try {
+    // Reading legacy v1 flat JSON (shoe-blue.png) upgrades cleanly to v2 i18n.ar
+    const legacyRead = await app.inject({
+      method: "GET",
+      url: "/hotspots/api/descriptors/product/shoe-blue.png",
+    });
+    assert.equal(legacyRead.statusCode, 200);
+    const legacyDoc = legacyRead.json().data;
+    assert.equal(legacyDoc.version, 2);
+    assert.deepEqual(legacyDoc.languages, ["en", "ar", "tr", "ku"]);
+    assert.equal(legacyDoc.regions[0].i18n.ar.title, "النعل");
+    assert.equal(legacyDoc.regions[0].i18n.en.title, "");
+    assert.equal(legacyDoc.regions[0].i18n.tr.title, "");
+    assert.equal(legacyDoc.regions[0].i18n.ku.title, "");
+
     // Initially missing for shoe-red.jpg
     const before = await app.inject({
       method: "GET",
@@ -250,9 +264,10 @@ test("POST /hotspots/api/descriptors/* saves <same-name>.json and serves it publ
     });
     assert.equal(before.statusCode, 200);
     assert.equal(before.json().exists, false);
+    assert.equal(before.json().data.version, 2);
     assert.deepEqual(before.json().data.regions, []);
 
-    // Save both a circle and a polygon region
+    // Save both a circle (4 languages) and a polygon (legacy flat fallback)
     const saveRes = await app.inject({
       method: "POST",
       url: "/hotspots/api/descriptors/product/shoe-red.jpg",
@@ -264,11 +279,33 @@ test("POST /hotspots/api/descriptors/* saves <same-name>.json and serves it publ
             x: 0.35,
             y: 0.42,
             radius: 0.08,
-            title: "الخامة العلوية",
-            material: "جلد طبيعي",
-            feel: "ناعم ومرن",
-            description: "مقاوم للماء والخدوش",
             color: "#38bdf8",
+            i18n: {
+              ar: {
+                title: "الخامة العلوية",
+                material: "جلد طبيعي",
+                feel: "ناعم ومرن",
+                description: "مقاوم للماء والخدوش",
+              },
+              en: {
+                title: "Upper Material",
+                material: "Genuine Leather",
+                feel: "Soft & Flexible",
+                description: "Water and scratch resistant",
+              },
+              tr: {
+                title: "Üst Malzeme",
+                material: "Hakiki Deri",
+                feel: "Yumuşak ve Esnek",
+                description: "Suya ve çizilmeye dayanıklı",
+              },
+              ku: {
+                title: "ماددەی سەرەوە",
+                material: "چەرمی سروشتی",
+                feel: "نەرم و لاستیکی",
+                description: "بەرگری لە ئاو و خەت دەکات",
+              },
+            },
           },
           {
             id: "poly_1",
@@ -294,12 +331,14 @@ test("POST /hotspots/api/descriptors/* saves <same-name>.json and serves it publ
     assert.equal(saved.s3Key, "originals/product/shoe-red.json");
     assert.equal(saved.jsonPath, "product/shoe-red.json");
     assert.equal(saved.jsonUrl, "/hotspots/json/product/shoe-red.json");
+    assert.equal(saved.data.version, 2);
+    assert.deepEqual(saved.data.languages, ["en", "ar", "tr", "ku"]);
     assert.equal(saved.data.regions.length, 2);
 
     // S3 object actually stored under originals/product/shoe-red.json
     assert.ok(bucketObjects.has("originals/product/shoe-red.json"));
 
-    // Public JSON delivery route returns exact JSON with proper headers
+    // Public JSON delivery route returns exact v2 4-language JSON
     const pubRes = await app.inject({
       method: "GET",
       url: "/hotspots/json/product/shoe-red.json",
@@ -308,11 +347,16 @@ test("POST /hotspots/api/descriptors/* saves <same-name>.json and serves it publ
     assert.match(pubRes.headers["content-type"], /application\/json/);
     assert.equal(pubRes.headers["cross-origin-resource-policy"], "cross-origin");
     const pubDoc = pubRes.json();
-    assert.equal(pubDoc.version, 1);
+    assert.equal(pubDoc.version, 2);
+    assert.deepEqual(pubDoc.languages, ["en", "ar", "tr", "ku"]);
     assert.equal(pubDoc.image, "product/shoe-red.jpg");
     assert.equal(pubDoc.regions.length, 2);
-    assert.equal(pubDoc.regions[0].title, "الخامة العلوية");
+    assert.equal(pubDoc.regions[0].i18n.ar.title, "الخامة العلوية");
+    assert.equal(pubDoc.regions[0].i18n.en.title, "Upper Material");
+    assert.equal(pubDoc.regions[0].i18n.tr.title, "Üst Malzeme");
+    assert.equal(pubDoc.regions[0].i18n.ku.title, "ماددەی سەرەوە");
     assert.equal(pubDoc.regions[1].shape, "polygon");
+    assert.equal(pubDoc.regions[1].i18n.ar.title, "النعل");
 
     // Gallery index reflects hasJson=true immediately
     const listAfter = (
