@@ -159,14 +159,14 @@ function parseParams(transformationString) {
       }
       case "b": {
         const b = value.toLowerCase();
-        if (b === "auto") {
-          params.b = "auto";
+        if (b === "auto" || b === "blur") {
+          params.b = b;
           break;
         }
 
         if (!isHexColor(b)) {
           throw new ValidationError(
-            `Invalid background: "${value}". Use auto or hex like ff0000`,
+            `Invalid background: "${value}". Use auto, blur or hex like ff0000`,
           );
         }
 

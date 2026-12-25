@@ -167,3 +167,118 @@ test("old URLs keep their output: c_pad still upscales", async () => {
     "c_pad changed its output, but old c_pad URLs are cached for a year and must keep their bytes",
   );
 });
+
+// ── b_blur: a blurred, zoomed copy of the photo in the bars ─────────────────
+
+/** A photo that is red on its left half and blue on its right half. */
+async function redBluePhoto(width, height) {
+  const blue = await sharp({
+    create: { width: width / 2, height, channels: 3, background: "#0000ff" },
+  })
+    .png()
+    .toBuffer();
+  return sharp({ create: { width, height, channels: 3, background: "#ff0000" } })
+    .composite([{ input: blue, left: width / 2, top: 0 }])
+    .png()
+    .toBuffer();
+}
+
+/** The [r, g, b, alpha] of one pixel. */
+async function pixelAt(buffer, left, top) {
+  const data = await sharp(buffer)
+    .toColourspace("srgb")
+    .ensureAlpha()
+    .extract({ left, top, width: 1, height: 1 })
+    .raw()
+    .toBuffer();
+  return [...data];
+}
+
+const BLUR = { w: 100, h: 200, c: "lpad", b: "blur", f: "png" };
+
+test("b_blur is accepted", () => {
+  assert.equal(
+    parseParams("w_400,h_580,c_lpad,b_blur").b,
+    "blur",
+    "b_blur is refused, so every product photo URL that uses it gets a 400",
+  );
+});
+
+test("b_blur fills the bars with the photo's own colours, side by side", async () => {
+  const out = await processImage(await redBluePhoto(400, 400), BLUR);
+  assert.deepEqual(
+    await sizeOf(out.buffer),
+    { width: 100, height: 200 },
+    "a photo with b_blur should fill the whole 100x200 box",
+  );
+  for (const [bar, top] of [["top", 10], ["bottom", 190]]) {
+    const [leftRed, , leftBlue] = await pixelAt(out.buffer, 5, top);
+    const [rightRed, , rightBlue] = await pixelAt(out.buffer, 94, top);
+    assert.ok(leftRed > leftBlue, `the ${bar} bar is not red on the left, so it is not a copy of the photo`);
+    assert.ok(rightBlue > rightRed, `the ${bar} bar is not blue on the right, so it is one flat colour`);
+  }
+});
+
+test("b_blur keeps the photo itself sharp", async () => {
+  const out = await processImage(await redBluePhoto(400, 400), BLUR);
+  const [leftRed, , leftBlue] = await pixelAt(out.buffer, 46, 100);
+  const [rightRed, , rightBlue] = await pixelAt(out.buffer, 53, 100);
+  assert.ok(leftRed > 240 && leftBlue < 15, "the photo is blurred left of its middle line");
+  assert.ok(rightBlue > 240 && rightRed < 15, "the photo is blurred right of its middle line");
+});
+
+test("b_blur does not upscale a small photo", async () => {
+  const out = await processImage(await redBluePhoto(300, 262), { ...BLUR, w: 500, h: 700 });
+  assert.deepEqual(
+    await sizeOf(out.buffer),
+    { width: 300, height: 420 },
+    "a 300x262 photo in a 500x700 c_lpad,b_blur box should come out 300x420",
+  );
+});
+
+test("b_blur with one side only adds no bars", async () => {
+  const out = await processImage(await redBluePhoto(400, 200), { w: 100, c: "lpad", b: "blur", f: "webp" });
+  assert.deepEqual(
+    await sizeOf(out.buffer),
+    { width: 100, height: 50 },
+    "a request with a width only has no box to fill, so the photo keeps its shape",
+  );
+});
+
+test("b_blur works in a very small box", async () => {
+  const out = await processImage(await redBluePhoto(400, 200), { ...BLUR, w: 20, h: 20 });
+  assert.deepEqual(
+    await sizeOf(out.buffer),
+    { width: 20, height: 20 },
+    "the 20x20 cart picture did not come out at 20x20",
+  );
+});
+
+test("b_blur works for a black and white photo", async () => {
+  const grey = await sharp(await png(400, 400)).greyscale().jpeg().toBuffer();
+  const out = await processImage(grey, BLUR);
+  assert.deepEqual(
+    await sizeOf(out.buffer),
+    { width: 100, height: 200 },
+    "a one-channel photo did not fill the 100x200 box",
+  );
+});
+
+test("b_blur leaves the bars of a see-through logo empty", async () => {
+  const logo = Buffer.from(
+    '<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"><circle cx="50" cy="50" r="40" fill="#4a31e7"/></svg>',
+  );
+  const out = await processImage(logo, BLUR);
+  assert.equal((await pixelAt(out.buffer, 50, 10))[3], 0, "the bar above a see-through logo is not see-through");
+  assert.equal((await pixelAt(out.buffer, 50, 100))[3], 255, "the logo itself disappeared");
+});
+
+test("b_blur fills the bars of a solid photo that has an alpha channel", async () => {
+  const solid = await sharp(await redBluePhoto(400, 400)).ensureAlpha().png().toBuffer();
+  const out = await processImage(solid, BLUR);
+  assert.equal(
+    (await pixelAt(out.buffer, 5, 10))[3],
+    255,
+    "a solid PNG was treated as a see-through logo, so its bars are empty",
+  );
+});

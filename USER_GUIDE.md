@@ -256,7 +256,7 @@ Transformations are placed **before** the file name, separated by `/`. Multiple 
 | `q_<n>`     | `q_80`     | Quality (1–100). Higher = better quality, larger file.                                                                      |
 | `q_auto`    | `q_auto`   | Auto quality (default: `good` = 75). Variants: `q_auto:eco` (45), `q_auto:low` (55), `q_auto:good` (75), `q_auto:best` (85) |
 | `c_<mode>`  | `c_fill`   | Crop/fit mode (see table below)                                                                                             |
-| `b_<color>` | `b_ff0000` | Background color for padding — hex (e.g. `b_ff0000`) or `b_auto`                                                            |
+| `b_<color>` | `b_ff0000` | Background color for padding — hex (e.g. `b_ff0000`), `b_auto` (most common colour), or `b_blur` (blurred copy of the photo) |
 | `fl_lossy`  | `fl_lossy` | Apply lossy compression hint                                                                                                |
 
 #### Crop / Fit Modes

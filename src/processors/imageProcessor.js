@@ -40,6 +40,60 @@ function noUpscaleBox(box, source) {
   return {};
 }
 
+// b_blur: the short side of the tiny copy, and how much it is blurred there.
+// Changing either one changes the look, but saved images keep the old look for
+// a year. Ship a new look under a new b_ name.
+const BLUR_SIDE = 40;
+const BLUR_SIGMA = 2.2;
+
+/**
+ * The photo inside the box, with a zoomed and blurred copy of itself behind it.
+ *
+ * The blur runs on a tiny copy that is then stretched, so it costs little. The
+ * photo and the copy both come from one shrunk read of the original.
+ */
+async function padWithBlur(inputBuffer, { w, h }) {
+  const { data, info } = await sharp(inputBuffer)
+    .resize({ width: w, height: h, fit: "inside" })
+    .toColourspace("srgb")
+    .raw()
+    .toBuffer({ resolveWithObject: true });
+  const raw = { width: info.width, height: info.height, channels: info.channels };
+  const photo = sharp(data, { raw });
+  if (info.width === w && info.height === h) return photo;
+
+  // A see-through logo has no background to copy: leave its bars empty.
+  if (info.channels === 4 && !(await photo.stats()).isOpaque) {
+    return photo.resize({
+      width: w,
+      height: h,
+      fit: "contain",
+      background: { r: 0, g: 0, b: 0, alpha: 0 },
+    });
+  }
+
+  const shrink = Math.min(1, BLUR_SIDE / Math.min(w, h));
+  const tiny = await sharp(data, { raw })
+    .resize({
+      width: Math.max(1, Math.round(w * shrink)),
+      height: Math.max(1, Math.round(h * shrink)),
+      fit: "cover",
+    })
+    .removeAlpha()
+    .blur(Math.max(0.3, (BLUR_SIGMA * Math.min(w, h) * shrink) / BLUR_SIDE))
+    .raw()
+    .toBuffer({ resolveWithObject: true });
+  const background = await sharp(tiny.data, {
+    raw: { width: tiny.info.width, height: tiny.info.height, channels: tiny.info.channels },
+  })
+    .resize({ width: w, height: h, fit: "fill" })
+    .raw()
+    .toBuffer();
+  return sharp(background, {
+    raw: { width: w, height: h, channels: tiny.info.channels },
+  }).composite([{ input: data, raw, gravity: "centre" }]);
+}
+
 const NO_UPSCALE_FITS = new Set(["lpad", "limit"]);
 
 async function processImage(inputBuffer, params) {
@@ -69,7 +123,10 @@ async function processImage(inputBuffer, params) {
   };
   if (params.c) resizeOptions.fit = fitMap[params.c] || params.c;
 
-  if ((params.c === "pad" || params.c === "lpad") && params.b) {
+  const isPad = params.c === "pad" || params.c === "lpad";
+  // One side only means no box, so there are no bars to fill.
+  const blurBars = isPad && params.b === "blur" && Boolean(box.w && box.h);
+  if (isPad && params.b && params.b !== "blur") {
     if (params.b === "auto") {
       resizeOptions.background = await getAutoBackground(inputBuffer);
     } else {
@@ -77,7 +134,9 @@ async function processImage(inputBuffer, params) {
     }
   }
 
-  if (resizeOptions.width || resizeOptions.height) {
+  if (blurBars) {
+    pipeline = await padWithBlur(inputBuffer, box);
+  } else if (resizeOptions.width || resizeOptions.height) {
     pipeline = pipeline.resize(resizeOptions);
   }
 
